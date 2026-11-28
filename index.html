@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>解式接力 · 双人联机</title>
-<!-- 替换为 MQTT 库 -->
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -129,6 +128,7 @@ button.warn{background:#4a2230;border-color:#8b3a4e;color:#ffd7df}
 <div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
 
 <script>
+// ... (数据定义与之前完全一致，为了排版整洁此处省略，原样保留即可)
 const METHOD_INFO = {M01:{n:'奇点判定',c:'复变',f:'f(z) = g(z)/(z−a)ᵐ',d:'确定失去解析性的位置，区分可去奇点、极点和本性奇点。'},M02:{n:'柯西积分公式',c:'复变',f:'∮_C f(z)/(z−a)ⁿ⁺¹ dz = 2πi·f⁽ⁿ⁾(a)/n!',d:'由正向围道上的积分取出内部一点的函数值或导数。'},M03:{n:'泰勒与洛朗展开',c:'复变',f:'Σ aₙ(z−z₀)ⁿ',d:'在指定中心与收敛区域内展开。洛朗展开允许负整数次幂。'},M04:{n:'留数法',c:'复变',f:'∮_C f(z)dz = 2πi Σ Res',d:'从系数或极点公式求留数。对正向闭合围道，把内部留数相加。'},M05:{n:'围道与支割',c:'复变',f:'∫_C f(z) dz',d:'选择闭合路径与方向。多值函数需要支割时，先指定单值解析区域。'},M06:{n:'定解条件',c:'数理方程',f:'u(x,0) = f(x)',d:'记录初值、边界值或无穷远条件，确定允许的解。'},M07:{n:'行波法',c:'数理方程',f:'F(x−ct) + G(x+ct)',d:'用左右传播的波求一维自由波动，并利用初值确定波形。'},M08:{n:'分离变量',c:'数理方程',f:'u(x,t) = X(x)T(t)',d:'把偏微分方程拆成空间和时间的常微分方程。'},M09:{n:'正交投影',c:'数理方程',f:'aₙ = (f,φₙ)/(φₙ,φₙ)',d:'在指定区间和权重下投影，从已知函数提取模态系数。'},M10:{n:'傅里叶变换',c:'积分变换',f:'∂²ₓ → −k²',d:'把空间导数化为频域乘法。半轴零边界时也可用正弦变换。'},M11:{n:'拉普拉斯变换',c:'积分变换',f:'L[f′](s) = sF(s) − f(0⁺)',d:'把时间微分与初值一起搬进变换域，适合处理初值与冲量。'},M12:{n:'格林函数',c:'数理方程',f:'LₓG(x,ξ) = δ(x−ξ)',d:'先找满足条件的单位点源响应。可以用电像或镜像构造。'},M13:{n:'解析延拓',c:'复变',f:'Σ zⁿ → 1/(1−z)',d:'找一个在重合区域与原函数相同、而且解析范围更广的表达式。'},M14:{n:'勒让德多项式',c:'特殊函数',f:'P₂(x) = (3x²−1)/2',d:'用球坐标轴对称问题的角向基函数表示表面数据。'},M15:{n:'贝塞尔函数',c:'特殊函数',f:'Jₘ(kr)',d:'用贝塞尔函数表示圆柱几何中的径向模式，再按正则性和边界筛选。'},M16:{n:'线性叠加',c:'数理方程',f:'u = ∫G(x,ξ,t)f(ξ)dξ',d:'按权重叠加波、模态或点源响应，构造所需的解。'},M17:{n:'积分反演',c:'积分变换',f:'û(k,t) → u(x,t)',d:'将变换域中的表达式还原到原变量，必要时使用平移或卷积性质。'}};
 const METHOD_COUNTS = {M01:3,M02:3,M03:3,M04:3,M05:3,M06:3,M07:3,M08:3,M09:3,M10:3,M11:3,M12:3,M13:2,M14:3,M15:3,M16:2,M17:2};
 const PROBLEM_INFO = {101:{tier:1,pts:1,title:'极点的阶数',body:'找出全部有限极点，并判断它们的阶数。',formula:'f(z) = 1 / [ z(z−2)² ]',hint:'判断失去解析性的位置和阶数。',routes:[['M01']],ans:'z=0：1阶；z=2：2阶'},102:{tier:1,pts:1,title:'圆里的函数值',body:'圆周取逆时针方向，计算该复积分。',formula:'∮_{|z|=2} eᶻ/(z−1) dz',hint:'从圈内唯一的点提取积分值。',routes:[['M02'],['M04']],ans:'2πie'},103:{tier:1,pts:1,title:'固定端怎么写',body:'弦长为 L，两端固定。写下两端的条件。',formula:'u_tt = c²u_xx ,  0 < x < L',hint:'把固定端这个物理要求写成等式。',routes:[['M06']],ans:'u(0,t) = u(L,t) = 0'},105:{tier:1,pts:2,title:'圆外的展开式',body:'在指定区域内，写成以原点为中心的级数。',formula:'f(z) = eᶻ/(1−z) ,  |z| > 1',hint:'把表达式改写成负幂的和。',routes:[['M03']],ans:'−Σ_{n≥1} z⁻ⁿ'},106:{tier:1,pts:2,title:'拨弦的两支波',body:'无限长的弦，初位移 f，初速度为零。',formula:'u_tt = c²u_xx',hint:'用传播方向写出位移解。',routes:[['M07']],ans:'u = [f(x−ct) + f(x+ct)] / 2'},108:{tier:1,pts:2,title:'延迟冲量',body:'在半轴 t ≥ 0 上处理下方冲量。',formula:'δ(t−a) ,  a > 0',hint:'把延迟冲量变成 s 域的表达式。',routes:[['M11']],ans:'L[δ(t−a)](s) = e^{−as}'},109:{tier:1,pts:3,title:'二阶极点的留数',body:'求原点的留数。',formula:'f(z) = eᶻ / z²',hint:'找到负一次幂的系数，或用极点公式。',routes:[['M03'],['M04']],ans:'Res₀ f = 1'},111:{tier:1,pts:3,title:'点热源的响应',body:'全线热方程，原点在 t=0 给出单位脉冲。',formula:'u_t = K u_xx ,  u(x,0) = δ(x)',hint:'写出这个单位点源的完整热响应。',routes:[['M10'],['M12']],ans:'K_t(x) = e^{−x²/(4Kt)} / √(4πKt)'},112:{tier:1,pts:3,title:'圆心可接受的径向项',body:'圆柱坐标下的径向方程，要求在圆心正则。',formula:'r²R″ + rR′ + k²r²R = 0',hint:'从径向方程认出可保留的基函数。',routes:[['M15']],ans:'R(r) ∝ J₀(kr)'},201:{tier:2,pts:4,title:'二阶圆周积分',body:'唯一奇点 z = 1，是二阶极点。圆周取逆时针方向。',formula:'∮_{|z|=2} eᶻ/(z−1)² dz',hint:'先用奇点判定锁定极点阶数，再用积分公式或留数。',routes:[['M01','M02'],['M01','M04']],ans:'2πi·e'},202:{tier:2,pts:4,title:'两端固定的弦',body:'两端固定的弦，给定初位移，展开成模态。',formula:'u_tt = c²u_xx ,  u(0,t)=u(L,t)=0',hint:'先分离变量，再对初值做正交投影。各模态再乘余弦时间因子。',routes:[['M08','M09']],ans:'a₁=1, a₂=1/2, a_{n>2}=0'},203:{tier:2,pts:4,title:'二次式的角向分量',body:'把 x² 展开成勒让德多项式。',formula:'x² = Σ aₙ Pₙ(x)',hint:'先用角向基函数表示，再投影求系数。',routes:[['M14','M09']],ans:'x² = (1/3)P₀(x) + (2/3)P₂(x)'},204:{tier:2,pts:5,title:'高斯热脉冲',body:'初始温度是高斯型，全线热方程。',formula:'u_t = κ u_xx ,  u(x,0) = e^{−x²}',hint:'先写定解条件，再用积分变换或格林函数。',routes:[['M06','M10'],['M06','M12']],ans:'u = exp[−x²/(1+4κt)] / √(1+4κt)'},205:{tier:2,pts:5,title:'几何级数出圆',body:'把级数延拓到收敛圆外。',formula:'Σ_{n≥0} zⁿ ,  |z| < 1',hint:'先做洛朗展开，再解析延拓。',routes:[['M03','M13']],ans:'f(z) = 1/(1−z),  z ≠ 1'},206:{tier:2,pts:5,title:'延迟激发的振子',body:'带延迟外力的受迫振子，H 为阶跃函数。',formula:'y″ + ω²y = δ(t−a)',hint:'先写定解条件，再用拉普拉斯变换或格林函数。',routes:[['M06','M11'],['M06','M12']],ans:'y = H(t−a)·sin[ω(t−a)] / ω'},207:{tier:2,pts:6,title:'实轴上的积分',body:'上半平面内 z = i 的留数为 1/(2i)。',formula:'∫_{−∞}^{∞} dx/(1+x²)',hint:'先选围道，再用留数法。',routes:[['M05','M04']],ans:'π'},208:{tier:2,pts:6,title:'圆鼓的低音',body:'半径为 R 的圆膜，边缘固定。求最低角频率。',formula:'u_tt = c²∇²u ,  u(R,θ,t)=0',hint:'先分离变量，再用贝塞尔函数按边界筛选。分子中的零点是零阶贝塞尔函数的首个正零点。',routes:[['M08','M15']],ans:'ω = c·j₀,₁ / R'},209:{tier:2,pts:6,title:'接地平面的点电荷',body:'无限大接地导体平面上方有一点电荷。',formula:'∇²φ = −(q/ε₀)δ(r − r₀) ,  φ(z=0)=0',hint:'先写定解条件，再用格林函数（电像法）。两个距离依次对应真源和像源。',routes:[['M06','M12']],ans:'φ = kq(1/r₊ − 1/r₋)'},301:{tier:3,pts:7,title:'圆鼓的双音',body:'圆膜的两阶模态叠加，求各阶角频率。',formula:'u_tt = c²∇²u ,  u(R,θ,t)=0',hint:'分离变量 → 贝塞尔径向模式 → 正交投影定系数。',routes:[['M08','M15','M09']],ans:'a₁=a₂=1, ωₙ = c·j₀,ₙ / R'},302:{tier:3,pts:7,title:'球内的静电势',body:'球内无电荷，边界上给定轴对称电势。',formula:'∇²φ = 0 ,  φ(R,θ) = 1 + cos²θ',hint:'分离变量 → 勒让德多项式 → 正交投影。',routes:[['M08','M14','M09']],ans:'φ = 1 + (r/R)² P₂(cos θ)'},303:{tier:3,pts:8,title:'振荡因子与闭合方向',body:'k>0 闭上半平面，k<0 闭下半平面。',formula:'I(k) = ∫ e^{ikx}/(x²+a²) dx',hint:'先选围道与方向 → 判定奇点 → 留数法。',routes:[['M05','M01','M04']],ans:'I(k) = (π/a)·e^{−a|k|}'},304:{tier:3,pts:8,title:'两端恒温的热棒',body:'棒长 L，两端恒为 0，初始温度非零。',formula:'u_t = κu_xx ,  u(0,t)=u(L,t)=0',hint:'定解条件 → 分离变量 → 正交投影。时间因子是 exp[−κ(nπ/L)²t]。',routes:[['M06','M08','M09']],ans:'aₙ = 4L²[1−(−1)ⁿ] / (nπ)³'},305:{tier:3,pts:9,title:'一记拨弦',body:'无限长弦，初位移 f，初速度为零。可选行波路线或空间傅里叶路线。',formula:'u_tt = c²u_xx ,  u(x,0)=f(x), u_t(x,0)=0',hint:'甲：定解条件 → 行波法 → 线性叠加。乙：定解条件 → 傅里叶变换 → 积分反演。',routes:[['M06','M07','M16'],['M06','M10','M17']],ans:'u = [f(x−ct) + f(x+ct)] / 2'},306:{tier:3,pts:9,title:'半轴上的热核',body:'半轴 x ≥ 0 上的热方程，Dirichlet 边界。',formula:'u_t = κu_xx ,  u(0,t)=0',hint:'甲：定解条件 → 格林函数 → 线性叠加。乙：定解条件 → 傅里叶变换 → 积分反演。用全线热核构造 G，再按初温 f 加权积分。',routes:[['M06','M12','M16'],['M06','M10','M17']],ans:'G(x,ξ,t) = K_t(x−ξ) − K_t(x+ξ)'},307:{tier:3,pts:7,title:'对数的分支',body:'把函数延拓，要求原点附近导数为 1/(1−z)，且 f(0)=0。',formula:'f(z) = Σ_{n≥1} zⁿ/n',hint:'洛朗展开 → 选围道与支割 → 解析延拓。',routes:[['M03','M05','M13']],ans:'f(z) = −Log(1−z)'},308:{tier:3,pts:8,title:'受迫弦的推迟响应',body:'无限长弦受瞬时点力，取 t > 0。',formula:'u_tt − c²u_xx = δ(x)δ(t)',hint:'定解条件 → 格林函数 → 线性叠加。最终解为 G 与 g 的时空卷积。',routes:[['M06','M12','M16']],ans:'G(x,t) = H(ct−|x|) / 2c'},309:{tier:3,pts:9,title:'突然升温的半轴',body:'半轴初始为 0，t = 0 起表面恒温 T₀。',formula:'u_t = κu_xx ,  u(0,t)=T₀ ,  u(x,0)=0',hint:'定解条件 → 拉普拉斯变换 → 积分反演。结果用互补误差函数 erfc 表示。',routes:[['M06','M11','M17']],ans:'u = T₀ · erfc(x / (2√κt))'}};
@@ -167,7 +167,7 @@ function sendToPeer(msg){
 
 function sync(){
   if(role==='host'&&G){ sendToPeer({kind:'state',state:snapshotFor(1)}); }
-  renderAll();checkPendingModal();
+  renderAll(); checkPendingModal();
 }
 
 // ================= 大厅逻辑 =================
@@ -178,16 +178,12 @@ function createRoom(){
   if(typeof mqtt==='undefined'){lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');return;}
   const code=genCode(); currentRoom=code; role=null;
   lobbyMsg('正在连接服务器…');
-  
   mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
   
   mqttClient.on('connect', () => {
     mqttClient.subscribe(`jieshi/game/${code}/host`, (err) => {
-      if (!err) {
-        lobbyMsg(`房间已创建，等待对手加入：<span class="code">${code}</span><span style="font-size:12px;color:#8b98b3">把房间号发给对方，对方输入后即可加入</span>`);
-      } else {
-        lobbyMsg(`<span class="err">订阅失败，请刷新重试。</span>`);
-      }
+      if (!err) lobbyMsg(`房间已创建，等待对手加入：<span class="code">${code}</span><span style="font-size:12px;color:#8b98b3">把房间号发给对方，对方输入后即可加入</span>`);
+      else lobbyMsg(`<span class="err">订阅失败，请刷新重试。</span>`);
     });
   });
 
@@ -198,11 +194,12 @@ function createRoom(){
         role = 'host'; mySeat = 0;
         publishToGuest(code, { kind: 'welcome', seat: 1 });
         enterGame(); startHostGame();
+      } else if (msg.kind === 'action' && role === 'host') {
+        // 【修复】房主必须处理挑战者发来的出牌动作！
+        handleAction(1, msg.act);
       }
     } catch (e) { console.error(e); }
   });
-  
-  mqttClient.on('error', (err) => { lobbyMsg(`<span class="err">连接出错：${err.message}</span>`); });
 }
 
 function joinRoom(){
@@ -211,7 +208,6 @@ function joinRoom(){
   if(code.length!==6){lobbyMsg('<span class="err">请输入 6 位房间号</span>');return;}
   currentRoom=code; role=null;
   lobbyMsg('正在连接服务器并寻找房间…');
-  
   mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
   
   mqttClient.on('connect', () => {
@@ -230,21 +226,19 @@ function joinRoom(){
       const msg = JSON.parse(message.toString());
       if (msg.kind === 'welcome' && role === null) {
         role = 'guest'; mySeat = 1; enterGame();
-      } else if (msg.kind === 'state') {
+      } else if (msg.kind === 'state' && role === 'guest') {
         V = msg.state; if(V.seat!=null)mySeat=V.seat;
         renderAll(); checkPendingModal();
         if(V.gameOver&&modalType!=='gameover') showGameOver();
       }
     } catch (e) { console.error(e); }
   });
-  
-  mqttClient.on('error', (err) => { lobbyMsg(`<span class="err">连接出错：${err.message}</span>`); });
 }
 
 function enterGame(){$('#lobby').style.display='none';$('#app').style.display='flex';}
 function submitAction(act){ if(role==='host'){handleAction(mySeat,act);}else if(role==='guest'){sendToPeer({kind:'action',act});} }
 
-// ================= 视图渲染（与之前一致） =================
+// ================= 视图渲染 =================
 function renderAll(){const S=currentState();if(!S)return;renderTop(S);renderOpp(S);renderBoard(S);renderMe(S);renderLog(S);}
 function renderTop(S){const el=$('#turnInd');if(!el)return;if(S.gameOver){let t='对局结束';if(S.winner===-1)t='对局结束 · 平局';else if(S.winner!==null)t=`对局结束 · <b>${nameOf(S,S.winner)}</b> 获胜`;el.innerHTML=t;return;}const p=S.players[S.turn];const turnTxt=S.turn===mySeat?`<b class="me">你的回合</b>`:`<b>${p.name} 的回合</b>`;el.innerHTML=turnTxt+(S.forcedPlayProblem?' · <span style="color:#f5a97a">强制补题</span>':'')+(S.endTriggered?' · <span style="color:#fbbf24">终局轮</span>':'');}
 function renderOpp(S){const seat=1-mySeat;const p=S.players[seat];const pts=p.scored.reduce((s,x)=>s+x.pts,0);$('#oppPanel').innerHTML=`<h3>对手</h3><div class="p-row" style="margin-bottom:8px"><div class="p-name">👤 ${p.name}</div><div class="stat">已完成课题 <b>${p.scored.length}</b> / 6</div><div class="stat">总分 <b>${pts}</b></div><div class="stat">手牌 <b>${handCount(p)}</b></div><div class="stat">功能牌 <b>${funcCount(p)}</b></div>${p.shield?'<span class="chip gold">🛡️ 免罚金牌</span>':''}</div><div class="p-row" style="margin-bottom:6px"><span class="stat">课题：</span>${p.scored.length?p.scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join(''):'<span class="muted">暂无</span>'}</div><div class="p-row"><span class="stat">惩罚：</span>${p.punishments.length?p.punishments.map(pu=>`<span class="pchip ${pu.horizontal?'hz':''}" title="${pu.name}">${pu.id} ${pu.name}${pu.horizontal?'（已横置）':''}</span>`).join(''):'<span class="muted">无</span>'}</div>`;}
