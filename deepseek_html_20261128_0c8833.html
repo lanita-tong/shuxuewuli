@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>解式接力 · 双人联机</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:radial-gradient(1200px 700px at 15% -10%,#1c2946 0%,#0d121c 55%);
+  color:#e8edf7;min-height:100vh;
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+#app{max-width:1180px;margin:0 auto;padding:14px 14px 40px;display:flex;flex-direction:column;gap:12px}
+
+/* ---- 联机大厅 ---- */
+#lobby{
+  position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(1200px 700px at 15% -10%,#1c2946 0%,#0d121c 55%);z-index:200;padding:20px;
+}
+.lobby-box{
+  width:100%;max-width:440px;background:#141a27cc;border:1px solid #253046;border-radius:18px;
+  padding:30px 26px;backdrop-filter:blur(8px);text-align:center;
+}
+.lobby-box h1{font-size:24px;margin:0 0 6px;letter-spacing:3px}
+.lobby-box .sub{font-size:12px;color:#8b98b3;margin-bottom:26px}
+.lb-sec{margin-bottom:16px}
+.lb-sec input{
+  font:inherit;font-size:15px;letter-spacing:3px;text-align:center;text-transform:uppercase;
+  width:100%;padding:11px 12px;border-radius:10px;border:1px solid #33405e;background:#1d2739;color:#e8edf7;
+  outline:none;margin-bottom:10px;
+}
+.lb-sec input:focus{border-color:#3fb68d}
+.lb-sec button{width:100%;font-size:15px;padding:12px}
+.lb-div{display:flex;align-items:center;gap:10px;color:#5d6a86;font-size:12px;margin:18px 0}
+.lb-div::before,.lb-div::after{content:'';flex:1;height:1px;background:#253046}
+#lobbyMsg{font-size:13px;color:#8b98b3;min-height:20px;margin-top:8px}
+#lobbyMsg .code{font-size:30px;letter-spacing:6px;font-weight:800;color:#6ee7b7;display:block;margin:8px 0}
+#lobbyMsg .err{color:#ff9fb0}
+
+/* ---- 顶栏 ---- */
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:4px 0}
+.title{font-size:21px;font-weight:800;letter-spacing:2px}
+.title .sub{font-size:12px;font-weight:400;color:#8b98b3;letter-spacing:0}
+#turnInd{flex:1;min-width:180px;text-align:center;font-size:14px;color:#a9b6d0}
+#turnInd b{color:#6ee7b7}
+#turnInd .me{color:#6ee7b7}
+.topbtns{display:flex;gap:8px}
+button{
+  font:inherit;font-size:13px;cursor:pointer;border-radius:8px;padding:7px 13px;
+  border:1px solid #33405e;background:#1d2739;color:#dbe3f2;transition:.15s;
+}
+button:hover:not(:disabled){background:#26324a;border-color:#4a5d85}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.primary{background:linear-gradient(180deg,#2f8f72,#217a5e);border-color:#3fb68d;color:#eafff7}
+button.primary:hover:not(:disabled){background:linear-gradient(180deg,#38a987,#27886a)}
+button.warn{background:#4a2230;border-color:#8b3a4e;color:#ffd7df}
+
+/* ---- 面板 ---- */
+.panel{background:#141a27cc;border:1px solid #253046;border-radius:14px;padding:12px 14px;backdrop-filter:blur(6px)}
+.panel h3{margin:0 0 10px;font-size:13px;font-weight:600;color:#8b98b3;letter-spacing:1px}
+
+.p-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.p-name{font-weight:700;font-size:15px}
+.stat{font-size:12px;color:#8b98b3}
+.stat b{color:#e8edf7;font-size:14px}
+.muted{color:#5d6a86;font-size:12px}
+
+/* ---- 筹码/标签 ---- */
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:20px;
+  background:#232f47;border:1px solid #34425f;color:#b9c6e0}
+.chip.ok{background:#12352b;border-color:#2f7a5f;color:#8ef0c8}
+.chip.bad{background:#3a1b23;border-color:#7b3346;color:#ff9fb0}
+.chip.gold{background:#3a2f10;border-color:#8a6d1e;color:#f5d477}
+.pchip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:6px;margin-right:5px;
+  background:#3a1b23;border:1px solid #7b3346;color:#ffb3c1}
+.pchip.hz{opacity:.4;text-decoration:line-through}
+
+/* ---- 公共区 ---- */
+#boardPanel .slots{display:flex;gap:12px;flex-wrap:wrap}
+.slot{
+  flex:1 1 280px;min-width:250px;max-width:420px;border-radius:12px;padding:12px;
+  background:#19202f;border:1px solid #2c3852;transition:.15s;position:relative;
+}
+.slot.t1{border-left:4px solid #4f9d7a}
+.slot.t2{border-left:4px solid #5b7fd6}
+.slot.t3{border-left:4px solid #b06ad4}
+.slot.clickable{cursor:pointer;border-color:#3fb68d;box-shadow:0 0 0 2px #3fb68d33}
+.slot.clickable:hover{background:#1e2a3e;transform:translateY(-2px)}
+.s-head{display:flex;align-items:center;gap:8px;font-size:12px;color:#8b98b3;margin-bottom:5px}
+.s-head .pts{color:#fbbf24;font-weight:700}
+.s-title{font-size:15px;font-weight:700;margin-bottom:6px}
+.s-body{font-size:12px;color:#a9b6d0;margin-bottom:6px}
+.s-formula{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#0e1522;border:1px solid #24304a;
+  border-radius:7px;padding:6px 8px;color:#8fd9ff;margin-bottom:7px;word-break:break-all}
+.s-hint{font-size:11.5px;color:#7d8aa6;margin-bottom:8px}
+.s-prog{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:26px}
+
+/* ---- 手牌 ---- */
+.hand{display:flex;gap:10px;flex-wrap:wrap;min-height:20px}
+.card{
+  width:116px;border-radius:10px;padding:8px;background:#1b2437;border:1px solid #2e3a55;
+  cursor:pointer;transition:.15s;font-size:11px;flex:0 0 auto;position:relative;overflow:hidden;
+}
+.card:hover{transform:translateY(-3px);border-color:#5f7ab5}
+.card.sel{border-color:#6ee7b7;box-shadow:0 0 0 2px #6ee7b755;transform:translateY(-3px)}
+.card .c-top{display:flex;justify-content:space-between;font-size:10px;color:#7d8aa6;margin-bottom:5px}
+.card .c-name{font-size:12.5px;font-weight:700;margin-bottom:6px;line-height:1.3}
+.card .c-formula{font-family:ui-monospace,Consolas,monospace;font-size:10px;color:#8fd9ff;
+  background:#0e1522;border-radius:5px;padding:4px 5px;word-break:break-all;margin-bottom:5px}
+.card .c-desc{font-size:10px;color:#7d8aa6;line-height:1.35}
+.card.cat-复变{border-top:3px solid #b06ad4}
+.card.cat-数理方程{border-top:3px solid #4f9d7a}
+.card.cat-积分变换{border-top:3px solid #d99a4f}
+.card.cat-特殊函数{border-top:3px solid #5b7fd6}
+.card.problem{background:#1e2233}
+.card.problem.tier1{border-top:3px solid #4f9d7a}
+.card.problem.tier2{border-top:3px solid #5b7fd6}
+.card.problem.tier3{border-top:3px solid #b06ad4}
+.card.func{border-top:3px solid #fbbf24;background:#241f16}
+
+/* ---- 行动条 ---- */
+.actionbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed #253046}
+.hintline{font-size:12px;color:#6ee7b7}
+.hintline.warn2{color:#f5a97a}
+
+/* ---- 日志 ---- */
+#logBody{max-height:190px;overflow:auto;font-size:12px;line-height:1.7;font-family:ui-monospace,Consolas,monospace}
+#logBody .logline{color:#8b98b3;border-bottom:1px solid #1b2331;padding:1px 0}
+#logBody .logline:last-child{border-bottom:none}
+
+/* ---- 弹窗 ---- */
+.modal{position:fixed;inset:0;background:#000000b0;display:flex;align-items:center;justify-content:center;z-index:100;padding:20px}
+.modal.hidden{display:none}
+.modal-box{background:#141a27;border:1px solid #33405e;border-radius:14px;padding:18px 20px;max-width:760px;
+  width:100%;max-height:82vh;overflow:auto;box-shadow:0 20px 60px #000a}
+.modal-box h2{margin:0 0 12px;font-size:17px}
+.modal-box h4{margin:16px 0 6px;font-size:13px;color:#6ee7b7;letter-spacing:1px}
+.modal-box table{width:100%;border-collapse:collapse;font-size:12px}
+.modal-box td{padding:5px 8px;border-bottom:1px solid #222d42;vertical-align:top}
+.modal-box td:first-child{white-space:nowrap;color:#c9d4e8}
+.modal-box td:nth-child(2){font-family:ui-monospace,Consolas,monospace;color:#8fd9ff}
+.modal-box td:nth-child(3){color:#7d8aa6;font-size:11px}
+.modal-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.picklist{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.winner{font-size:26px;font-weight:800;text-align:center;margin:10px 0 4px}
+.winner.a{color:#6ee7b7}.winner.b{color:#f5a97a}.winner.d{color:#fbbf24}
+.empty{color:#4b5873;font-size:12px;padding:6px 2px}
+.wait-badge{display:inline-block;font-size:12px;color:#f5a97a;padding:3px 10px;border-radius:20px;
+  background:#3a2a12;border:1px solid #8a6d1e;margin-left:8px}
+@media(max-width:640px){
+  .card{width:100px}
+  .slot{min-width:100%}
+  #turnInd{order:3;width:100%;text-align:left}
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== 联机大厅 ===================== -->
+<div id="lobby">
+  <div class="lobby-box">
+    <h1>解式接力</h1>
+    <div class="sub">双人联机 · 一人完成最后一步，整张牌就归谁</div>
+
+    <div class="lb-sec">
+      <button class="primary" onclick="createRoom()">创建房间（房主）</button>
+    </div>
+
+    <div class="lb-div">或</div>
+
+    <div class="lb-sec">
+      <input id="joinCode" placeholder="输入 6 位房间号" maxlength="6" autocomplete="off">
+      <button onclick="joinRoom()">加入房间（挑战者）</button>
+    </div>
+
+    <div id="lobbyMsg"></div>
+  </div>
+</div>
+
+<!-- ===================== 游戏界面 ===================== -->
+<div id="app" style="display:none">
+  <header>
+    <div class="title">解式接力 <span class="sub">双人联机</span></div>
+    <div id="turnInd"></div>
+    <div class="topbtns">
+      <button onclick="openCheckTable()">📖 核对表</button>
+      <button onclick="openRules()">📜 规则</button>
+    </div>
+  </header>
+
+  <section class="panel" id="oppPanel"></section>
+  <section class="panel" id="boardPanel"></section>
+  <section class="panel" id="mePanel"></section>
+  <section class="panel" id="logPanel"><h3>对局日志</h3><div id="logBody"></div></section>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+
+<script>
+/* =======================================================================
+   数据层
+   ======================================================================= */
+
+const METHOD_INFO = {
+  M01:{n:'奇点判定',c:'复变',f:'f(z) = g(z)/(z−a)ᵐ',d:'确定失去解析性的位置，区分可去奇点、极点和本性奇点。'},
+  M02:{n:'柯西积分公式',c:'复变',f:'∮_C f(z)/(z−a)ⁿ⁺¹ dz = 2πi·f⁽ⁿ⁾(a)/n!',d:'由正向围道上的积分取出内部一点的函数值或导数。'},
+  M03:{n:'泰勒与洛朗展开',c:'复变',f:'Σ aₙ(z−z₀)ⁿ',d:'在指定中心与收敛区域内展开。洛朗展开允许负整数次幂。'},
+  M04:{n:'留数法',c:'复变',f:'∮_C f(z)dz = 2πi Σ Res',d:'从系数或极点公式求留数。对正向闭合围道，把内部留数相加。'},
+  M05:{n:'围道与支割',c:'复变',f:'∫_C f(z) dz',d:'选择闭合路径与方向。多值函数需要支割时，先指定单值解析区域。'},
+  M06:{n:'定解条件',c:'数理方程',f:'u(x,0) = f(x)',d:'记录初值、边界值或无穷远条件，确定允许的解。'},
+  M07:{n:'行波法',c:'数理方程',f:'F(x−ct) + G(x+ct)',d:'用左右传播的波求一维自由波动，并利用初值确定波形。'},
+  M08:{n:'分离变量',c:'数理方程',f:'u(x,t) = X(x)T(t)',d:'把偏微分方程拆成空间和时间的常微分方程。'},
+  M09:{n:'正交投影',c:'数理方程',f:'aₙ = (f,φₙ)/(φₙ,φₙ)',d:'在指定区间和权重下投影，从已知函数提取模态系数。'},
+  M10:{n:'傅里叶变换',c:'积分变换',f:'∂²ₓ → −k²',d:'把空间导数化为频域乘法。半轴零边界时也可用正弦变换。'},
+  M11:{n:'拉普拉斯变换',c:'积分变换',f:'L[f′](s) = sF(s) − f(0⁺)',d:'把时间微分与初值一起搬进变换域，适合处理初值与冲量。'},
+  M12:{n:'格林函数',c:'数理方程',f:'LₓG(x,ξ) = δ(x−ξ)',d:'先找满足条件的单位点源响应。可以用电像或镜像构造。'},
+  M13:{n:'解析延拓',c:'复变',f:'Σ zⁿ → 1/(1−z)',d:'找一个在重合区域与原函数相同、而且解析范围更广的表达式。'},
+  M14:{n:'勒让德多项式',c:'特殊函数',f:'P₂(x) = (3x²−1)/2',d:'用球坐标轴对称问题的角向基函数表示表面数据。'},
+  M15:{n:'贝塞尔函数',c:'特殊函数',f:'Jₘ(kr)',d:'用贝塞尔函数表示圆柱几何中的径向模式，再按正则性和边界筛选。'},
+  M16:{n:'线性叠加',c:'数理方程',f:'u = ∫G(x,ξ,t)f(ξ)dξ',d:'按权重叠加波、模态或点源响应，构造所需的解。'},
+  M17:{n:'积分反演',c:'积分变换',f:'û(k,t) → u(x,t)',d:'将变换域中的表达式还原到原变量，必要时使用平移或卷积性质。'},
+};
+
+const METHOD_COUNTS = {
+  M01:3,M02:3,M03:3,M04:3,M05:3,M06:3,M07:3,M08:3,M09:3,
+  M10:3,M11:3,M12:3,M13:2,M14:3,M15:3,M16:2,M17:2
+};
+
+const PROBLEM_INFO = {
+  /* ---------- 一级 ---------- */
+  101:{tier:1,pts:1,title:'极点的阶数',
+    body:'找出全部有限极点，并判断它们的阶数。',
+    formula:'f(z) = 1 / [ z(z−2)² ]',
+    hint:'判断失去解析性的位置和阶数。',
+    routes:[['M01']], ans:'z=0：1阶；z=2：2阶'},
+  102:{tier:1,pts:1,title:'圆里的函数值',
+    body:'圆周取逆时针方向，计算该复积分。',
+    formula:'∮_{|z|=2} eᶻ/(z−1) dz',
+    hint:'从圈内唯一的点提取积分值。',
+    routes:[['M02'],['M04']], ans:'2πie'},
+  103:{tier:1,pts:1,title:'固定端怎么写',
+    body:'弦长为 L，两端固定。写下两端的条件。',
+    formula:'u_tt = c²u_xx ,  0 < x < L',
+    hint:'把固定端这个物理要求写成等式。',
+    routes:[['M06']], ans:'u(0,t) = u(L,t) = 0'},
+  105:{tier:1,pts:2,title:'圆外的展开式',
+    body:'在指定区域内，写成以原点为中心的级数。',
+    formula:'f(z) = eᶻ/(1−z) ,  |z| > 1',
+    hint:'把表达式改写成负幂的和。',
+    routes:[['M03']], ans:'−Σ_{n≥1} z⁻ⁿ'},
+  106:{tier:1,pts:2,title:'拨弦的两支波',
+    body:'无限长的弦，初位移 f，初速度为零。',
+    formula:'u_tt = c²u_xx',
+    hint:'用传播方向写出位移解。',
+    routes:[['M07']], ans:'u = [f(x−ct) + f(x+ct)] / 2'},
+  108:{tier:1,pts:2,title:'延迟冲量',
+    body:'在半轴 t ≥ 0 上处理下方冲量。',
+    formula:'δ(t−a) ,  a > 0',
+    hint:'把延迟冲量变成 s 域的表达式。',
+    routes:[['M11']], ans:'L[δ(t−a)](s) = e^{−as}'},
+  109:{tier:1,pts:3,title:'二阶极点的留数',
+    body:'求原点的留数。',
+    formula:'f(z) = eᶻ / z²',
+    hint:'找到负一次幂的系数，或用极点公式。',
+    routes:[['M03'],['M04']], ans:'Res₀ f = 1'},
+  111:{tier:1,pts:3,title:'点热源的响应',
+    body:'全线热方程，原点在 t=0 给出单位脉冲。',
+    formula:'u_t = K u_xx ,  u(x,0) = δ(x)',
+    hint:'写出这个单位点源的完整热响应。',
+    routes:[['M10'],['M12']], ans:'K_t(x) = e^{−x²/(4Kt)} / √(4πKt)'},
+  112:{tier:1,pts:3,title:'圆心可接受的径向项',
+    body:'圆柱坐标下的径向方程，要求在圆心正则。',
+    formula:'r²R″ + rR′ + k²r²R = 0',
+    hint:'从径向方程认出可保留的基函数。',
+    routes:[['M15']], ans:'R(r) ∝ J₀(kr)'},
+
+  /* ---------- 二级 ---------- */
+  201:{tier:2,pts:4,title:'二阶圆周积分',
+    body:'唯一奇点 z = 1，是二阶极点。圆周取逆时针方向。',
+    formula:'∮_{|z|=2} eᶻ/(z−1)² dz',
+    hint:'先用奇点判定锁定极点阶数，再用积分公式或留数。',
+    routes:[['M01','M02'],['M01','M04']], ans:'2πi·e'},
+  202:{tier:2,pts:4,title:'两端固定的弦',
+    body:'两端固定的弦，给定初位移，展开成模态。',
+    formula:'u_tt = c²u_xx ,  u(0,t)=u(L,t)=0',
+    hint:'先分离变量，再对初值做正交投影。各模态再乘余弦时间因子。',
+    routes:[['M08','M09']], ans:'a₁=1, a₂=1/2, a_{n>2}=0'},
+  203:{tier:2,pts:4,title:'二次式的角向分量',
+    body:'把 x² 展开成勒让德多项式。',
+    formula:'x² = Σ aₙ Pₙ(x)',
+    hint:'先用角向基函数表示，再投影求系数。',
+    routes:[['M14','M09']], ans:'x² = (1/3)P₀(x) + (2/3)P₂(x)'},
+  204:{tier:2,pts:5,title:'高斯热脉冲',
+    body:'初始温度是高斯型，全线热方程。',
+    formula:'u_t = κ u_xx ,  u(x,0) = e^{−x²}',
+    hint:'先写定解条件，再用积分变换或格林函数。',
+    routes:[['M06','M10'],['M06','M12']], ans:'u = exp[−x²/(1+4κt)] / √(1+4κt)'},
+  205:{tier:2,pts:5,title:'几何级数出圆',
+    body:'把级数延拓到收敛圆外。',
+    formula:'Σ_{n≥0} zⁿ ,  |z| < 1',
+    hint:'先做洛朗展开，再解析延拓。',
+    routes:[['M03','M13']], ans:'f(z) = 1/(1−z),  z ≠ 1'},
+  206:{tier:2,pts:5,title:'延迟激发的振子',
+    body:'带延迟外力的受迫振子，H 为阶跃函数。',
+    formula:'y″ + ω²y = δ(t−a)',
+    hint:'先写定解条件，再用拉普拉斯变换或格林函数。',
+    routes:[['M06','M11'],['M06','M12']], ans:'y = H(t−a)·sin[ω(t−a)] / ω'},
+  207:{tier:2,pts:6,title:'实轴上的积分',
+    body:'上半平面内 z = i 的留数为 1/(2i)。',
+    formula:'∫_{−∞}^{∞} dx/(1+x²)',
+    hint:'先选围道，再用留数法。',
+    routes:[['M05','M04']], ans:'π'},
+  208:{tier:2,pts:6,title:'圆鼓的低音',
+    body:'半径为 R 的圆膜，边缘固定。求最低角频率。',
+    formula:'u_tt = c²∇²u ,  u(R,θ,t)=0',
+    hint:'先分离变量，再用贝塞尔函数按边界筛选。分子中的零点是零阶贝塞尔函数的首个正零点。',
+    routes:[['M08','M15']], ans:'ω = c·j₀,₁ / R'},
+  209:{tier:2,pts:6,title:'接地平面的点电荷',
+    body:'无限大接地导体平面上方有一点电荷。',
+    formula:'∇²φ = −(q/ε₀)δ(r − r₀) ,  φ(z=0)=0',
+    hint:'先写定解条件，再用格林函数（电像法）。两个距离依次对应真源和像源。',
+    routes:[['M06','M12']], ans:'φ = kq(1/r₊ − 1/r₋)'},
+
+  /* ---------- 三级 ---------- */
+  301:{tier:3,pts:7,title:'圆鼓的双音',
+    body:'圆膜的两阶模态叠加，求各阶角频率。',
+    formula:'u_tt = c²∇²u ,  u(R,θ,t)=0',
+    hint:'分离变量 → 贝塞尔径向模式 → 正交投影定系数。',
+    routes:[['M08','M15','M09']], ans:'a₁=a₂=1, ωₙ = c·j₀,ₙ / R'},
+  302:{tier:3,pts:7,title:'球内的静电势',
+    body:'球内无电荷，边界上给定轴对称电势。',
+    formula:'∇²φ = 0 ,  φ(R,θ) = 1 + cos²θ',
+    hint:'分离变量 → 勒让德多项式 → 正交投影。',
+    routes:[['M08','M14','M09']], ans:'φ = 1 + (r/R)² P₂(cos θ)'},
+  303:{tier:3,pts:8,title:'振荡因子与闭合方向',
+    body:'k>0 闭上半平面，k<0 闭下半平面。',
+    formula:'I(k) = ∫ e^{ikx}/(x²+a²) dx',
+    hint:'先选围道与方向 → 判定奇点 → 留数法。',
+    routes:[['M05','M01','M04']], ans:'I(k) = (π/a)·e^{−a|k|}'},
+  304:{tier:3,pts:8,title:'两端恒温的热棒',
+    body:'棒长 L，两端恒为 0，初始温度非零。',
+    formula:'u_t = κu_xx ,  u(0,t)=u(L,t)=0',
+    hint:'定解条件 → 分离变量 → 正交投影。时间因子是 exp[−κ(nπ/L)²t]。',
+    routes:[['M06','M08','M09']], ans:'aₙ = 4L²[1−(−1)ⁿ] / (nπ)³'},
+  305:{tier:3,pts:9,title:'一记拨弦',
+    body:'无限长弦，初位移 f，初速度为零。可选行波路线或空间傅里叶路线。',
+    formula:'u_tt = c²u_xx ,  u(x,0)=f(x), u_t(x,0)=0',
+    hint:'甲：定解条件 → 行波法 → 线性叠加。乙：定解条件 → 傅里叶变换 → 积分反演。',
+    routes:[['M06','M07','M16'],['M06','M10','M17']], ans:'u = [f(x−ct) + f(x+ct)] / 2'},
+  306:{tier:3,pts:9,title:'半轴上的热核',
+    body:'半轴 x ≥ 0 上的热方程，Dirichlet 边界。',
+    formula:'u_t = κu_xx ,  u(0,t)=0',
+    hint:'甲：定解条件 → 格林函数 → 线性叠加。乙：定解条件 → 傅里叶变换 → 积分反演。用全线热核构造 G，再按初温 f 加权积分。',
+    routes:[['M06','M12','M16'],['M06','M10','M17']], ans:'G(x,ξ,t) = K_t(x−ξ) − K_t(x+ξ)'},
+  307:{tier:3,pts:7,title:'对数的分支',
+    body:'把函数延拓，要求原点附近导数为 1/(1−z)，且 f(0)=0。',
+    formula:'f(z) = Σ_{n≥1} zⁿ/n',
+    hint:'洛朗展开 → 选围道与支割 → 解析延拓。',
+    routes:[['M03','M05','M13']], ans:'f(z) = −Log(1−z)'},
+  308:{tier:3,pts:8,title:'受迫弦的推迟响应',
+    body:'无限长弦受瞬时点力，取 t > 0。',
+    formula:'u_tt − c²u_xx = δ(x)δ(t)',
+    hint:'定解条件 → 格林函数 → 线性叠加。最终解为 G 与 g 的时空卷积。',
+    routes:[['M06','M12','M16']], ans:'G(x,t) = H(ct−|x|) / 2c'},
+  309:{tier:3,pts:9,title:'突然升温的半轴',
+    body:'半轴初始为 0，t = 0 起表面恒温 T₀。',
+    formula:'u_t = κu_xx ,  u(0,t)=T₀ ,  u(x,0)=0',
+    hint:'定解条件 → 拉普拉斯变换 → 积分反演。结果用互补误差函数 erfc 表示。',
+    routes:[['M06','M11','M17']], ans:'u = T₀ · erfc(x / (2√κt))'},
+};
+
+const PROBLEM_IDS = Object.keys(PROBLEM_INFO).map(Number);
+
+const FUNC_INFO = [
+  {id:'F01',name:'勘误说明',count:2,text:'取消自己面前 1 张惩罚牌的延期效果，该牌立即横置。'},
+  {id:'F02',name:'灵感闪现',count:2,text:'从主牌堆抽 1 张牌加入手牌。'},
+  {id:'F03',name:'同行评议',count:1,text:'查看主牌堆顶 3 张，选 1 张加入手牌，其余按原顺序放回。'},
+  {id:'F04',name:'借阅文献',count:1,text:'从主牌弃牌堆取回 1 张方法牌加入手牌。'},
+  {id:'F05',name:'免罚金牌',count:1,text:'抵消自己接下来获得的 1 张惩罚牌。'},
+  {id:'F06',name:'双倍进度',count:1,text:'本回合可以额外执行一次主行动。'},
+  {id:'F07',name:'时间管理',count:1,text:'本回合可以再使用一张功能牌。'},
+];
+
+const PUNISH_INFO = [
+  {id:'P01',name:'漏写条件',when:'获得时',delayed:false,text:'若手中有方法牌，选 1 张弃入主牌弃牌堆。'},
+  {id:'P02',name:'手稿外泄',when:'获得时',delayed:false,text:'向对手展示全部主牌手牌，再收回。'},
+  {id:'P03',name:'经费缩减',when:'获得时',delayed:false,text:'若手中有功能牌，选 1 张弃入功能牌弃牌堆。'},
+  {id:'P04',name:'延期送审',when:'下回合',delayed:true,text:'你的下一个回合不能使用功能牌。下个回合结束后横置。'},
+  {id:'P05',name:'同行先行',when:'获得时',delayed:false,text:'对手从主牌堆抽 1 张，加入自己的手牌。'},
+  {id:'P06',name:'资料延迟',when:'下回合',delayed:true,text:'你的下一个回合跳过开始时的抽 1 张。下个回合结束后横置。'},
+];
+
+/* =======================================================================
+   工具
+   ======================================================================= */
+function shuffle(a){
+  const r = a.slice();
+  for(let i=r.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [r[i],r[j]]=[r[j],r[i]]; }
+  return r;
+}
+function deep(o){ return JSON.parse(JSON.stringify(o)); }
+function $(s){ return document.querySelector(s); }
+
+/* =======================================================================
+   联机状态
+   ======================================================================= */
+let peer = null;
+let conn = null;
+let role = null;          // 'host' | 'guest'
+let mySeat = 0;           // host=0, guest=1
+let G = null;             // host 权威状态
+let V = null;             // guest 视图状态
+let selHand = -1;
+let modalType = null;
+
+function currentState(){ return role==='host' ? G : V; }
+function isMyTurn(S){ return S && !S.gameOver && S.turn===mySeat; }
+
+/* =======================================================================
+   渲染兼容辅助
+   ======================================================================= */
+function handCount(p){ return p.handCount!=null ? p.handCount : (p.hand ? p.hand.length : 0); }
+function funcCount(p){ return p.funcCount!=null ? p.funcCount : (p.funcs ? p.funcs.length : 0); }
+function nameOf(S, seat){
+  const p = S.players[seat];
+  return seat===mySeat ? `你（${p.name}）` : p.name;
+}
+
+/* =======================================================================
+   状态同步
+   ======================================================================= */
+function snapshotFor(seat){
+  return {
+    seat,
+    mainDeckCount: G.mainDeck.length,
+    mainDiscardCount: G.mainDiscard.length,
+    funcDeckCount: G.funcDeck.length,
+    punishDeckCount: G.punishDeck.length,
+    pub: deep(G.pub),
+    players: G.players.map((p,i)=>({
+      name: p.name,
+      hand: i===seat ? deep(p.hand) : [],
+      handCount: p.hand.length,
+      funcs: i===seat ? deep(p.funcs) : [],
+      funcCount: p.funcs.length,
+      scored: deep(p.scored),
+      punishments: deep(p.punishments),
+      shield: p.shield,
+    })),
+    turn: G.turn,
+    firstPlayer: G.firstPlayer,
+    gameOver: G.gameOver,
+    endTriggered: G.endTriggered,
+    winner: G.winner,
+    winReason: G.winReason,
+    usedFunc: G.usedFunc,
+    funcLimit: G.funcLimit,
+    extraActions: G.extraActions,
+    forcedPlayProblem: G.forcedPlayProblem,
+    turnFlags: {...G.turnFlags},
+    pending: G.pending
+      ? (G.pending.seat===seat ? deep(G.pending) : {seat:G.pending.seat, type:G.pending.type})
+      : null,
+    log: G.log.slice(-80),
+  };
+}
+
+function sendToPeer(msg){
+  if(conn && conn.open) conn.send(msg);
+}
+
+function sync(){
+  if(role==='host' && G){
+    sendToPeer({kind:'state', state: snapshotFor(1)});
+  }
+  renderAll();
+  checkPendingModal();
+}
+
+/* =======================================================================
+   渲染
+   ======================================================================= */
+function renderAll(){
+  const S = currentState();
+  if(!S) return;
+  renderTop(S);
+  renderOpp(S);
+  renderBoard(S);
+  renderMe(S);
+  renderLog(S);
+}
+
+function renderTop(S){
+  const el = $('#turnInd');
+  if(!el) return;
+  if(S.gameOver){
+    let t = '对局结束';
+    if(S.winner===-1) t = '对局结束 · 平局';
+    else if(S.winner!==null) t = `对局结束 · <b>${nameOf(S,S.winner)}</b> 获胜`;
+    el.innerHTML = t;
+    return;
+  }
+  const p = S.players[S.turn];
+  const turnTxt = S.turn===mySeat
+    ? `<b class="me">你的回合</b>`
+    : `<b>${p.name} 的回合</b>`;
+  el.innerHTML = turnTxt +
+    (S.forcedPlayProblem ? ' · <span style="color:#f5a97a">强制补题</span>' : '') +
+    (S.endTriggered ? ' · <span style="color:#fbbf24">终局轮</span>' : '');
+}
+
+function renderOpp(S){
+  const seat = 1-mySeat;
+  const p = S.players[seat];
+  const pts = p.scored.reduce((s,x)=>s+x.pts,0);
+  $('#oppPanel').innerHTML = `
+    <h3>对手</h3>
+    <div class="p-row" style="margin-bottom:8px">
+      <div class="p-name">👤 ${p.name}</div>
+      <div class="stat">已完成课题 <b>${p.scored.length}</b> / 6</div>
+      <div class="stat">总分 <b>${pts}</b></div>
+      <div class="stat">手牌 <b>${handCount(p)}</b></div>
+      <div class="stat">功能牌 <b>${funcCount(p)}</b></div>
+      ${p.shield?'<span class="chip gold">🛡️ 免罚金牌</span>':''}
+    </div>
+    <div class="p-row" style="margin-bottom:6px">
+      <span class="stat">课题：</span>
+      ${p.scored.length
+        ? p.scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join('')
+        : '<span class="muted">暂无</span>'}
+    </div>
+    <div class="p-row">
+      <span class="stat">惩罚：</span>
+      ${p.punishments.length
+        ? p.punishments.map(pu=>`<span class="pchip ${pu.horizontal?'hz':''}" title="${pu.name}">${pu.id} ${pu.name}${pu.horizontal?'（已横置）':''}</span>`).join('')
+        : '<span class="muted">无</span>'}
+    </div>
+  `;
+}
+
+function renderBoard(S){
+  const board = $('#boardPanel');
+  if(!S.pub.length){
+    board.innerHTML = '<h3>公共区课题</h3><div class="empty">公共区没有课题</div>';
+    return;
+  }
+  const me = S.players[mySeat];
+  const canClick = isMyTurn(S) && !S.pending && selHand>=0 &&
+                   me.hand[selHand] && me.hand[selHand].type==='method';
+  board.innerHTML = '<h3>公共区课题</h3><div class="slots">' +
+    S.pub.map((slot,i)=>{
+      const info = PROBLEM_INFO[slot.pid];
+      const prog = slot.prog.map(m=>`<span class="chip ok">${m}</span>`).join('');
+      return `<div class="slot t${info.tier} ${canClick?'clickable':''}" onclick="clickSlot(${i})">
+        <div class="s-head"><b>${slot.pid}</b><span class="pts">${info.pts}分</span><span>${['','一级','二级','三级'][info.tier]}</span></div>
+        <div class="s-title">${info.title}</div>
+        <div class="s-body">${info.body}</div>
+        <div class="s-formula">${info.formula}</div>
+        <div class="s-hint">① ${info.hint}</div>
+        <div class="s-prog">${prog || '<span class="muted">尚未起手</span>'}
+          <span class="muted" style="margin-left:auto">已填 ${slot.prog.length} 步</span></div>
+      </div>`;
+    }).join('') + '</div>';
+}
+
+function renderMe(S){
+  const me = S.players[mySeat];
+  const pts = me.scored.reduce((s,x)=>s+x.pts,0);
+  const myTurn = isMyTurn(S);
+  const locked = !!S.pending;
+
+  let html = `<h3>我</h3>
+    <div class="p-row" style="margin-bottom:8px">
+      <div class="p-name">🧑 ${me.name}</div>
+      <div class="stat">已完成课题 <b>${me.scored.length}</b> / 6</div>
+      <div class="stat">总分 <b>${pts}</b></div>
+      <div class="stat">手牌 <b>${me.hand.length}</b></div>
+      ${me.shield?'<span class="chip gold">🛡️ 免罚金牌生效中</span>':''}
+    </div>
+    <div class="p-row" style="margin-bottom:8px">
+      <span class="stat">课题：</span>
+      ${me.scored.length ? me.scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join('') : '<span class="muted">暂无</span>'}
+    </div>
+    <div class="p-row" style="margin-bottom:10px">
+      <span class="stat">惩罚：</span>
+      ${me.punishments.length
+        ? me.punishments.map(pu=>`<span class="pchip ${pu.horizontal?'hz':''}" title="${pu.name}">${pu.id} ${pu.name}${pu.horizontal?'（已横置）':''}</span>`).join('')
+        : '<span class="muted">无</span>'}
+    </div>`;
+
+  if(me.funcs.length){
+    html += `<div class="p-row" style="margin-bottom:10px;align-items:flex-start">
+      <span class="stat" style="padding-top:6px">功能牌：</span><div class="hand">` +
+      me.funcs.map((f,i)=>{
+        const usable = myTurn && !locked && !S.turnFlags.noFunc && S.usedFunc < S.funcLimit;
+        return `<div class="card func" style="${usable?'':'opacity:.45;cursor:not-allowed'}"
+          onclick="${usable?`useFuncCard(${mySeat},${i})`:''}">
+          <div class="c-top"><span>${f.id}</span><span>功能</span></div>
+          <div class="c-name">${f.name}</div>
+          <div class="c-desc">${f.text}</div>
+        </div>`;
+      }).join('') + '</div></div>';
+  }
+
+  html += `<div class="p-row" style="align-items:flex-start">
+    <span class="stat" style="padding-top:6px">手牌：</span>
+    <div class="hand">` +
+    (me.hand.length ? me.hand.map((c,i)=>{
+      if(c.type==='method'){
+        const mi = METHOD_INFO[c.id];
+        return `<div class="card cat-${mi.c} ${selHand===i?'sel':''}" onclick="clickHand(${i})">
+          <div class="c-top"><span>${c.id}</span><span>${mi.c}</span></div>
+          <div class="c-name">${mi.n}</div>
+          <div class="c-formula">${mi.f}</div>
+          <div class="c-desc">${mi.d}</div>
+        </div>`;
+      } else {
+        const pi = PROBLEM_INFO[c.id];
+        return `<div class="card problem tier${pi.tier} ${selHand===i?'sel':''}" onclick="clickHand(${i})">
+          <div class="c-top"><span>${c.id}</span><span>${pi.pts}分</span></div>
+          <div class="c-name">${pi.title}</div>
+          <div class="c-formula">${pi.formula}</div>
+          <div class="c-desc">${['','一级','二级','三级'][pi.tier]}课题</div>
+        </div>`;
+      }
+    }).join('') : '<span class="muted">手牌为空</span>') +
+    '</div></div>';
+
+  html += '<div class="actionbar">';
+  if(S.gameOver){
+    html += '<span class="muted">对局已结束</span>';
+  } else if(locked){
+    html += '<span class="muted">请先完成当前选择…</span>';
+  } else if(!myTurn){
+    html += '<span class="muted">等待对手行动…</span>';
+  } else {
+    if(selHand>=0 && me.hand[selHand]){
+      const c = me.hand[selHand];
+      if(c.type==='method'){
+        html += `<span class="hintline">已选 ${c.id}「${METHOD_INFO[c.id].n}」— 点击公共区的一张课题出牌</span>`;
+        html += `<button onclick="selHand=-1;renderAll()">取消</button>`;
+      } else {
+        html += `<span class="hintline warn2">已选课题 ${c.id}「${PROBLEM_INFO[c.id].title}」</span>`;
+        html += `<button class="primary" onclick="playSelectedProblem()">▶ 打出到公共区</button>`;
+        html += `<button onclick="selHand=-1;renderAll()">取消</button>`;
+      }
+    } else {
+      if(S.forcedPlayProblem){
+        html += `<span class="hintline warn2">公共区课题不足 2 张，本回合必须打出课题牌</span>`;
+      } else {
+        html += `<span class="muted">点击手牌开始行动</span>`;
+        html += `<button class="primary" onclick="submitAction({t:'draw2'})">③ 从主牌堆抽 2 张</button>`;
+      }
+      if(S.extraActions>0){
+        html += `<button class="warn" onclick="submitAction({t:'forceEnd'})">结束回合（还剩 ${S.extraActions} 次行动）</button>`;
+      }
+    }
+  }
+  html += '</div>';
+
+  $('#mePanel').innerHTML = html;
+}
+
+function renderLog(S){
+  const el = $('#logBody');
+  if(!el) return;
+  el.innerHTML = (S.log||[]).map(m=>`<div class="logline">${m}</div>`).join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+/* =======================================================================
+   弹窗
+   ======================================================================= */
+function showModal(html){
+  $('#modalBox').innerHTML = html;
+  $('#modal').classList.remove('hidden');
+}
+function hideModal(){
+  $('#modal').classList.add('hidden');
+  modalType = null;
+}
+$('#modal').addEventListener('click', e=>{
+  if(e.target.id==='modal') hideModal();
+});
+
+function checkPendingModal(){
+  const S = currentState();
+  if(!S) return;
+  const pend = S.pending;
+  if(pend && pend.seat===mySeat){
+    if(pend.type==='peerReview' && modalType!=='peerReview') showPeerReviewModal(pend.top);
+    else if(pend.type==='borrow' && modalType!=='borrow') showBorrowModal(pend.methods);
+  } else if(modalType==='peerReview' || modalType==='borrow'){
+    hideModal();
+  }
+}
+
+function showPeerReviewModal(top){
+  modalType = 'peerReview';
+  const cardsHtml = top.map((c,i)=>{
+    if(c.type==='method'){
+      const mi = METHOD_INFO[c.id];
+      return `<div class="card cat-${mi.c}" onclick="choosePeerReview(${i})">
+        <div class="c-top"><span>${c.id}</span><span>${mi.c}</span></div>
+        <div class="c-name">${mi.n}</div>
+        <div class="c-formula">${mi.f}</div>
+      </div>`;
+    } else {
+      const pi = PROBLEM_INFO[c.id];
+      return `<div class="card problem tier${pi.tier}" onclick="choosePeerReview(${i})">
+        <div class="c-top"><span>${c.id}</span><span>${pi.pts}分</span></div>
+        <div class="c-name">${pi.title}</div>
+      </div>`;
+    }
+  }).join('');
+  showModal(`<h2>🔍 同行评议</h2>
+    <p style="color:#8b98b3;font-size:13px">选择 1 张加入手牌，其余按原顺序放回牌堆顶。</p>
+    <div class="picklist">${cardsHtml}</div>
+    <div class="modal-btns"><button onclick="cancelPeerReview()">取消（返还功能牌）</button></div>`);
+}
+function choosePeerReview(i){ submitAction({t:'peerReviewPick', i}); }
+function cancelPeerReview(){ submitAction({t:'cancelPeerReview'}); }
+
+function showBorrowModal(methods){
+  modalType = 'borrow';
+  const html = methods.map(m=>{
+    const mi = METHOD_INFO[m.id];
+    return `<div class="card cat-${mi.c}" onclick="chooseBorrow(${m.idx})">
+      <div class="c-top"><span>${m.id}</span><span>${mi.c}</span></div>
+      <div class="c-name">${mi.n}</div>
+      <div class="c-formula">${mi.f}</div>
+    </div>`;
+  }).join('');
+  showModal(`<h2>📚 借阅文献</h2>
+    <p style="color:#8b98b3;font-size:13px">从主牌弃牌堆取回 1 张方法牌。</p>
+    <div class="picklist">${html}</div>
+    <div class="modal-btns"><button onclick="cancelBorrow()">取消（返还功能牌）</button></div>`);
+}
+function chooseBorrow(idx){ submitAction({t:'borrowPick', idx}); }
+function cancelBorrow(){ submitAction({t:'cancelBorrow'}); }
+
+function openRules(){
+  modalType = 'rules';
+  showModal(`
+    <h2>📜 规则速览</h2>
+    <h4>开局</h4>
+    <p style="font-size:13px;color:#a9b6d0">两人各从方法牌堆抽 3 张；各抽 1 张一级课题牌作手牌；公共区翻开 3 张一级课题。剩余方法牌与全部剩余课题牌混洗成主牌堆。随机决定先手。</p>
+    <h4>回合开始</h4>
+    <p style="font-size:13px;color:#a9b6d0">先抽 1 张主牌堆牌。若公共区课题少于 2 张，本回合必须执行行动②（打出课题牌）；若手中没有课题牌，领 1 张惩罚并结束回合。</p>
+    <h4>主行动（三选一）</h4>
+    <p style="font-size:13px;color:#a9b6d0">
+      <b>① 打出 1 张方法牌</b>：选一张公共课题，声明要填的下一步。正确则方法牌留在课题旁；若是最后一步，拿走课题计分，其上方法牌全部弃入主牌弃牌堆，并可抽 1 张功能牌。错误则弃掉该牌并领 1 张惩罚。<br>
+      <b>② 打出 1 张课题牌</b>：从手中放一张课题到公共区，再从主牌堆抽 1 张。<br>
+      <b>③ 从主牌堆抽 2 张</b>：保留到手中。
+    </p>
+    <h4>核对方式</h4>
+    <p style="font-size:13px;color:#a9b6d0">每次只能从第一处空着的步骤往下填，斜线表示任选一种方法。出现甲、乙路线时，以已打出的分歧步骤锁定路线，后续遵循同一行。任何玩家都能接着做场上的课题。</p>
+    <h4>胜负</h4>
+    <p style="font-size:13px;color:#a9b6d0">
+      <b>六道课题</b>：任何人拿到第 6 张课题时打完当前轮。先手触发则后手再打 1 回合；后手触发则该轮已结束。各自把已完成课题的分值相加，高者胜。<br>
+      <b>三张惩罚</b>：第 3 张惩罚到手立即判负，优先于公平轮和总分。
+    </p>
+    <div class="modal-btns"><button class="primary" onclick="hideModal()">明白了</button></div>`);
+}
+
+function openCheckTable(){
+  modalType = 'check';
+  const tiers = [
+    {n:'一级课题（1–3 分 · 1 步）', ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===1)},
+    {n:'二级课题（4–6 分 · 2 步）', ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===2)},
+    {n:'三级课题（7–9 分 · 3 步）', ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===3)},
+  ];
+  let html = '<h2>📖 核对表</h2><p style="color:#8b98b3;font-size:12px">出牌后再翻开核对。甲 / 乙 表示分歧路线，一旦选定即锁定。</p>';
+  for(const t of tiers){
+    html += `<h4>${t.n}</h4><table>`;
+    for(const id of t.ids){
+      const p = PROBLEM_INFO[id];
+      const routes = p.routes.map((r,idx)=>{
+        const label = p.routes.length>1 ? (['甲','乙'][idx]||'丙') + ' ' : '';
+        return label + r.join(' → ');
+      }).join('<br>');
+      html += `<tr><td>${id}·${p.pts}分<br><span style="color:#7d8aa6;font-size:11px">${p.title}</span></td>
+        <td>${routes}</td>
+        <td>${p.ans}</td></tr>`;
+    }
+    html += '</table>';
+  }
+  html += '<div class="modal-btns"><button class="primary" onclick="hideModal()">关闭</button></div>';
+  showModal(html);
+}
+
+function showGameOver(){
+  const S = currentState();
+  if(!S) return;
+  modalType = 'gameover';
+  const s0 = S.players[mySeat].scored.reduce((s,x)=>s+x.pts,0);
+  const s1 = S.players[1-mySeat].scored.reduce((s,x)=>s+x.pts,0);
+  let title, cls;
+  if(S.winner===-1){ title='平局'; cls='d'; }
+  else if(S.winner===mySeat){ title='你赢了！'; cls='a'; }
+  else { title='对手获胜'; cls='b'; }
+
+  const list = i => S.players[i].scored.length
+    ? S.players[i].scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join('')
+    : '<span class="muted">无</span>';
+
+  showModal(`
+    <h2>对局结束</h2>
+    <div class="winner ${cls}">${title}</div>
+    <p style="text-align:center;color:#8b98b3;font-size:13px">${S.winReason||''}</p>
+    <table>
+      <tr><td><b>你（${S.players[mySeat].name}）</b></td><td>${s0} 分</td><td>${list(mySeat)}</td></tr>
+      <tr><td><b>${S.players[1-mySeat].name}</b></td><td>${s1} 分</td><td>${list(1-mySeat)}</td></tr>
+    </table>
+    <div class="modal-btns"><button onclick="hideModal()">查看牌桌</button></div>`);
+}
+
+/* =======================================================================
+   联机：大厅
+   ======================================================================= */
+function genCode(){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for(let i=0;i<6;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+function lobbyMsg(html){ $('#lobbyMsg').innerHTML = html; }
+
+function createRoom(){
+  if(typeof Peer === 'undefined'){
+    lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');
+    return;
+  }
+  lobbyMsg('正在创建房间…');
+  const code = genCode();
+  peer = new Peer('jieshi-relay-'+code, {debug:1});
+  let opened = false;
+
+  peer.on('open', ()=>{
+    opened = true;
+    lobbyMsg(`房间已创建，等待对手加入：<span class="code">${code}</span>
+      <span style="font-size:12px;color:#8b98b3">把房间号发给对方，对方输入后即可加入</span>`);
+  });
+  peer.on('connection', c=>{
+    if(conn && conn.open){
+      c.close();
+      return;
+    }
+    conn = c;
+    conn.on('open', ()=>{
+      role = 'host';
+      mySeat = 0;
+      sendToPeer({kind:'welcome', seat:1});
+      enterGame();
+      startHostGame();
+    });
+    conn.on('data', onData);
+    conn.on('close', ()=>onDisconnect('对手已断开连接'));
+    conn.on('error', ()=>onDisconnect('连接出错'));
+  });
+  peer.on('error', e=>{
+    if(!opened) lobbyMsg(`<span class="err">创建房间失败：${e.type||e.message}</span>`);
+    else if(e.type==='peer-unavailable'){ /* 忽略 */ }
+    else onDisconnect('连接出错：'+(e.type||e.message));
+  });
+}
+
+function joinRoom(){
+  if(typeof Peer === 'undefined'){
+    lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');
+    return;
+  }
+  const code = ($('#joinCode').value||'').trim().toUpperCase();
+  if(code.length!==6){ lobbyMsg('<span class="err">请输入 6 位房间号</span>'); return; }
+  lobbyMsg('正在连接房间…');
+  peer = new Peer({debug:1});
+  peer.on('open', ()=>{
+    conn = peer.connect('jieshi-relay-'+code, {reliable:true});
+    conn.on('open', ()=>{
+      role = 'guest';
+      mySeat = 1;
+      enterGame();
+    });
+    conn.on('data', onData);
+    conn.on('close', ()=>onDisconnect('房主已断开连接'));
+    conn.on('error', ()=>onDisconnect('连接出错'));
+    setTimeout(()=>{
+      if(!conn.open) lobbyMsg('<span class="err">连接超时，请确认房间号是否正确、房主是否仍在等待。</span>');
+    }, 8000);
+  });
+  peer.on('error', e=>{
+    if(e.type==='peer-unavailable') lobbyMsg('<span class="err">找不到该房间，请确认房间号。</span>');
+    else lobbyMsg(`<span class="err">连接失败：${e.type||e.message}</span>`);
+  });
+}
+
+function enterGame(){
+  $('#lobby').style.display = 'none';
+  $('#app').style.display = 'flex';
+}
+
+function onDisconnect(msg){
+  alert(msg + '，对局结束。刷新页面可重新开始。');
+}
+
+function onData(msg){
+  if(!msg || !msg.kind) return;
+  if(msg.kind==='welcome'){
+    mySeat = msg.seat;
+  } else if(msg.kind==='state'){
+    V = msg.state;
+    if(V.seat!=null) mySeat = V.seat;
+    renderAll();
+    checkPendingModal();
+    if(V.gameOver && modalType!=='gameover') showGameOver();
+  } else if(msg.kind==='action'){
+    if(role==='host') handleAction(1, msg.act);
+  }
+}
+
+/* =======================================================================
+   操作提交
+   ======================================================================= */
+function submitAction(act){
+  if(role==='host'){
+    handleAction(mySeat, act);
+  } else if(role==='guest'){
+    sendToPeer({kind:'action', act});
+  }
+}
+
+/* 点击手牌 */
+function clickHand(i){
+  const S = currentState();
+  if(!S || S.gameOver || S.pending) return;
+  if(S.turn !== mySeat) return;
+  selHand = (selHand===i) ? -1 : i;
+  renderAll();
+}
+
+/* 点击公共区课题 */
+function clickSlot(i){
+  const S = currentState();
+  if(!S || S.gameOver || S.pending) return;
+  if(S.turn !== mySeat || selHand<0) return;
+  const c = S.players[mySeat].hand[selHand];
+  if(!c || c.type!=='method') return;
+  submitAction({t:'playMethod', hi:selHand, si:i});
+  selHand = -1;
+}
+
+/* 打出已选课题牌 */
+function playSelectedProblem(){
+  const S = currentState();
+  if(!S || S.gameOver || S.pending) return;
+  if(S.turn !== mySeat || selHand<0) return;
+  const c = S.players[mySeat].hand[selHand];
+  if(!c || c.type!=='problem') return;
+  submitAction({t:'playProblem', hi:selHand});
+  selHand = -1;
+}
+
+/* 使用功能牌 */
+function useFuncCard(pIdx, fi){
+  if(role==='host'){ doUseFunc(pIdx, fi); }
+  else { submitAction({t:'useFunc', fi}); }
+}
+
+/* =======================================================================
+   主机逻辑：动作分发
+   ======================================================================= */
+function handleAction(seat, act){
+  if(!G || G.gameOver) return;
+  if(!act || !act.t) return;
+
+  /* --- 选择类动作优先 --- */
+  if(act.t==='peerReviewPick' || act.t==='cancelPeerReview' ||
+     act.t==='borrowPick' || act.t==='cancelBorrow'){
+    if(!G.pending || G.pending.seat!==seat) return;
+    if(act.t==='peerReviewPick' && G.pending.type==='peerReview') resolvePeerReview(act.i);
+    else if(act.t==='cancelPeerReview' && G.pending.type==='peerReview') cancelPeerReviewHost();
+    else if(act.t==='borrowPick' && G.pending.type==='borrow') resolveBorrow(act.idx);
+    else if(act.t==='cancelBorrow' && G.pending.type==='borrow') cancelBorrowHost();
+    return;
+  }
+
+  if(G.pending) return;
+  if(G.turn !== seat) return;
+
+  switch(act.t){
+    case 'playMethod':
+      doPlayMethod(seat, act.hi, act.si);
+      break;
+    case 'playProblem':
+      doPlayProblem(seat, act.hi);
+      break;
+    case 'draw2':
+      doDraw2(seat);
+      break;
+    case 'forceEnd':
+      G.extraActions = 0;
+      endTurn();
+      break;
+    case 'useFunc':
+      doUseFunc(seat, act.fi);
+      break;
+    default:
+      break;
+  }
+}
+
+/* =======================================================================
+   主机逻辑：核心出牌
+   ======================================================================= */
+function validNext(pid, prog){
+  const info = PROBLEM_INFO[pid];
+  const s = new Set();
+  for(const route of info.routes){
+    if(prog.length > route.length) continue;
+    let ok = true;
+    for(let i=0;i<prog.length;i++){
+      if(route[i]!==prog[i]){ ok=false; break; }
+    }
+    if(ok && prog.length < route.length) s.add(route[prog.length]);
+  }
+  return s;
+}
+function isComplete(pid, prog){
+  return PROBLEM_INFO[pid].routes.some(r =>
+    r.length===prog.length && r.every((m,i)=>m===prog[i]));
+}
+
+function doPlayMethod(pIdx, handIdx, slotIdx){
+  if(G.gameOver) return;
+  const p = G.players[pIdx];
+  const card = p.hand[handIdx];
+  const slot = G.pub[slotIdx];
+  if(!card || card.type!=='method' || !slot) return;
+
+  const nexts = validNext(slot.pid, slot.prog);
+  p.hand.splice(handIdx,1);
+
+  if(nexts.has(card.id)){
+    slot.prog.push(card.id);
+    log(`✅ ${p.name} 在课题 ${slot.pid} 打出 ${card.id}「${METHOD_INFO[card.id].n}」— 正确`);
+    if(isComplete(slot.pid, slot.prog)){
+      const info = PROBLEM_INFO[slot.pid];
+      log(`🏆 ${p.name} 完成课题 ${slot.pid}「${info.title}」，得 ${info.pts} 分！　标准答案：${info.ans}`);
+      p.scored.push({pid:slot.pid, pts:info.pts});
+      for(const m of slot.prog) G.mainDiscard.push({type:'method', id:m});
+      G.pub.splice(slotIdx,1);
+      if(G.funcDeck.length){
+        p.funcs.push(G.funcDeck.pop());
+        log(`🎁 ${p.name} 抽到 1 张功能牌`);
+      }
+      if(p.scored.length>=6 && !G.endTriggered){
+        G.endTriggered = true;
+        log(`⚡ ${p.name} 拿到第 6 张课题！本轮打完后结算总分。`);
+      }
+    }
+  } else {
+    G.mainDiscard.push(card);
+    log(`❌ ${p.name} 在课题 ${slot.pid} 打出 ${card.id}「${METHOD_INFO[card.id].n}」— 路线不符，弃牌`);
+    gainPunishment(p);
+  }
+
+  if(G.gameOver){ sync(); return; }
+  afterMainAction();
+}
+
+function doPlayProblem(pIdx, handIdx){
+  if(G.gameOver) return;
+  const p = G.players[pIdx];
+  const card = p.hand[handIdx];
+  if(!card || card.type!=='problem') return;
+  p.hand.splice(handIdx,1);
+  G.pub.push({pid:card.id, prog:[]});
+  log(`📌 ${p.name} 将课题 ${card.id}「${PROBLEM_INFO[card.id].title}」放入公共区`);
+  drawMain(p,1);
+  if(G.gameOver){ sync(); return; }
+  afterMainAction();
+}
+
+function doDraw2(pIdx){
+  if(G.gameOver) return;
+  if(G.forcedPlayProblem){ log('本回合必须打出课题牌。'); sync(); return; }
+  drawMain(G.players[pIdx],2);
+  log(`🃏 ${G.players[pIdx].name} 从主牌堆抽 2 张`);
+  afterMainAction();
+}
+
+function afterMainAction(){
+  if(G.gameOver){ sync(); return; }
+  if(G.extraActions>0){
+    G.extraActions--;
+    log('（双倍进度：还可以执行一次主行动）');
+    sync();
+    return;
+  }
+  endTurn();
+}
+
+/* =======================================================================
+   主机逻辑：牌堆
+   ======================================================================= */
+function drawMain(p, n){
+  const drawn = [];
+  for(let i=0;i<n;i++){
+    if(G.mainDeck.length===0){
+      if(G.mainDiscard.length===0) break;
+      G.mainDeck = shuffle(G.mainDiscard);
+      G.mainDiscard = [];
+      log('♻️ 主牌堆用尽，弃牌堆洗回主牌堆');
+    }
+    drawn.push(G.mainDeck.pop());
+  }
+  p.hand.push(...drawn);
+  return drawn;
+}
+
+/* =======================================================================
+   主机逻辑：惩罚
+   ======================================================================= */
+function gainPunishment(p){
+  if(G.gameOver) return;
+
+  if(p.shield){
+    p.shield = false;
+    log(`🛡️ ${p.name} 的免罚金牌抵消了 1 张惩罚牌`);
+    sync();
+    return;
+  }
+
+  if(G.punishDeck.length===0){
+    if(G.punishDiscard && G.punishDiscard.length){
+      G.punishDeck = shuffle(G.punishDiscard);
+      G.punishDiscard = [];
+    } else {
+      G.punishDeck = shuffle(PUNISH_INFO.map(x=>x.id));
+    }
+  }
+  const pid = G.punishDeck.pop();
+  const info = PUNISH_INFO.find(x=>x.id===pid);
+  const pu = {id:pid, name:info.name, horizontal:false, horizAtEnd:false};
+  p.punishments.push(pu);
+  log(`⚠️ ${p.name} 获得惩罚牌 ${pid}「${info.name}」`);
+
+  if(p.punishments.length>=3){
+    log(`💀 ${p.name} 集满 3 张惩罚牌 —— 立即判负！`);
+    finishGame(G.players.indexOf(p));
+    return;
+  }
+
+  resolvePunish(p, info);
+  sync();
+}
+
+function resolvePunish(p, info){
+  switch(info.id){
+    case 'P01':{
+      const idx = p.hand.findIndex(c=>c.type==='method');
+      if(idx>=0){
+        const c = p.hand.splice(idx,1)[0];
+        G.mainDiscard.push(c);
+        log(`　→ 弃掉方法牌 ${c.id}`);
+      } else log('　→ 手中无方法牌，效果落空');
+      break;
+    }
+    case 'P02':{
+      log(`　→ ${p.name} 展示手牌：${p.hand.length? p.hand.map(c=>c.id).join(', ') : '（空）'}`);
+      break;
+    }
+    case 'P03':{
+      if(p.funcs.length){
+        const f = p.funcs.pop();
+        G.funcDiscard.push(f);
+        log(`　→ 弃掉功能牌「${f.name}」`);
+      } else log('　→ 手中无功能牌，效果落空');
+      break;
+    }
+    case 'P04':{
+      log('　→ 下个回合不能使用功能牌');
+      break;
+    }
+    case 'P05':{
+      const opp = G.players[1-G.players.indexOf(p)];
+      drawMain(opp,1);
+      log(`　→ 对手从主牌堆抽 1 张`);
+      break;
+    }
+    case 'P06':{
+      log('　→ 下个回合跳过开始时的抽牌');
+      break;
+    }
+  }
+}
+
+/* =======================================================================
+   主机逻辑：功能牌
+   ======================================================================= */
+function doUseFunc(pIdx, fi){
+  if(G.gameOver) return;
+  const p = G.players[pIdx];
+  const f = p.funcs[fi];
+  if(!f) return;
+  if(G.turnFlags.noFunc){ log('「延期送审」：本回合不能使用功能牌。'); sync(); return; }
+  if(G.usedFunc >= G.funcLimit){ log('本回合已使用过功能牌。'); sync(); return; }
+  if(G.turn !== pIdx){ log('现在不是你的回合。'); sync(); return; }
+
+  if(f.id==='F01'){
+    const target = p.punishments.find(x=>!x.horizontal && (x.id==='P04'||x.id==='P06'));
+    if(!target){ log('「勘误说明」没有可取消的延期惩罚。'); sync(); return; }
+    target.horizontal = true;
+    log(`📝 ${p.name} 使用「勘误说明」，横置惩罚牌 ${target.id}「${target.name}」`);
+  }
+  else if(f.id==='F02'){
+    drawMain(p,1);
+    log(`✨ ${p.name} 使用「灵感闪现」，抽 1 张牌`);
+  }
+  else if(f.id==='F03'){
+    const n = Math.min(3, G.mainDeck.length);
+    if(n===0){ log('主牌堆为空。'); sync(); return; }
+    const top = [];
+    for(let i=0;i<n;i++) top.push(G.mainDeck.pop());
+    p.funcs.splice(fi,1);
+    G.funcDiscard.push(f);
+    G.usedFunc++;
+    G.pending = {seat:pIdx, type:'peerReview', top};
+    log(`🔍 ${p.name} 使用「同行评议」，正在查看牌堆顶 3 张…`);
+    sync();
+    return;
+  }
+  else if(f.id==='F04'){
+    const methods = G.mainDiscard
+      .map((c,i)=>({c,i}))
+      .filter(x=>x.c.type==='method');
+    if(!methods.length){ log('主牌弃牌堆中没有方法牌。'); sync(); return; }
+    p.funcs.splice(fi,1);
+    G.funcDiscard.push(f);
+    G.usedFunc++;
+    G.pending = {
+      seat:pIdx,
+      type:'borrow',
+      methods: methods.map(x=>({id:x.c.id, idx:x.i}))
+    };
+    log(`📚 ${p.name} 使用「借阅文献」，正在挑选…`);
+    sync();
+    return;
+  }
+  else if(f.id==='F05'){
+    p.shield = true;
+    log(`🛡️ ${p.name} 使用「免罚金牌」，抵消下一张惩罚牌`);
+  }
+  else if(f.id==='F06'){
+    G.extraActions += 1;
+    log(`⏩ ${p.name} 使用「双倍进度」，本回合可再执行一次主行动`);
+  }
+  else if(f.id==='F07'){
+    G.funcLimit += 1;
+    log(`⏱️ ${p.name} 使用「时间管理」，本回合可再用一张功能牌`);
+  }
+
+  p.funcs.splice(fi,1);
+  G.funcDiscard.push(f);
+  G.usedFunc++;
+  sync();
+}
+
+function resolvePeerReview(i){
+  const pend = G.pending;
+  if(!pend || pend.type!=='peerReview') return;
+  const p = G.players[pend.seat];
+  const top = pend.top.slice();
+  if(i<0 || i>=top.length) return;
+  const chosen = top.splice(i,1)[0];
+  p.hand.push(chosen);
+  for(let k=top.length-1;k>=0;k--) G.mainDeck.push(top[k]);
+  G.pending = null;
+  log(`🔍 ${p.name} 通过「同行评议」取走 1 张牌，其余放回牌堆顶`);
+  sync();
+}
+
+function cancelPeerReviewHost(){
+  const pend = G.pending;
+  if(!pend || pend.type!=='peerReview') return;
+  for(let k=pend.top.length-1;k>=0;k--) G.mainDeck.push(pend.top[k]);
+  const p = G.players[pend.seat];
+  if(G.funcDiscard.length) p.funcs.push(G.funcDiscard.pop());
+  G.usedFunc = Math.max(0, G.usedFunc-1);
+  G.pending = null;
+  log(`↩️ ${p.name} 取消「同行评议」，牌与功能牌均已返还`);
+  sync();
+}
+
+function resolveBorrow(idx){
+  const pend = G.pending;
+  if(!pend || pend.type!=='borrow') return;
+  const p = G.players[pend.seat];
+  const target = pend.methods.find(m=>m.idx===idx);
+  if(!target) return;
+  const c = G.mainDiscard.splice(target.idx,1)[0];
+  if(!c) return;
+  p.hand.push(c);
+  G.pending = null;
+  log(`📚 ${p.name} 通过「借阅文献」取回 ${c.id}`);
+  sync();
+}
+
+function cancelBorrowHost(){
+  const pend = G.pending;
+  if(!pend || pend.type!=='borrow') return;
+  const p = G.players[pend.seat];
+  if(G.funcDiscard.length) p.funcs.push(G.funcDiscard.pop());
+  G.usedFunc = Math.max(0, G.usedFunc-1);
+  G.pending = null;
+  log(`↩️ ${p.name} 取消「借阅文献」，功能牌已返还`);
+  sync();
+}
+
+/* =======================================================================
+   主机逻辑：回合流程
+   ======================================================================= */
+function curPlayer(){ return G.players[G.turn]; }
+
+function beginTurn(){
+  if(G.gameOver) return;
+  const p = curPlayer();
+
+  G.usedFunc = 0;
+  G.funcLimit = 1;
+  G.extraActions = 0;
+  G.forcedPlayProblem = false;
+  G.pending = null;
+  G.turnFlags = {noFunc:false, skipDraw:false};
+
+  for(const pu of p.punishments){
+    if(!pu.horizontal && (pu.id==='P04' || pu.id==='P06')){
+      if(pu.id==='P04') G.turnFlags.noFunc = true;
+      if(pu.id==='P06') G.turnFlags.skipDraw = true;
+      pu.horizAtEnd = true;
+    }
+  }
+
+  log(`———— ${p.name} 的回合 ————`);
+
+  if(G.turnFlags.skipDraw) log('（资料延迟：跳过本回合开始时的抽牌）');
+  else drawMain(p,1);
+
+  if(G.pub.length < 2){
+    G.forcedPlayProblem = true;
+    const hasProblem = p.hand.some(c=>c.type==='problem');
+    if(!hasProblem){
+      log('公共区课题不足 2 张，且手中没有课题牌 → 领取 1 张惩罚，结束回合');
+      sync();
+      gainPunishment(p);
+      if(!G.gameOver) endTurn();
+      return;
+    } else {
+      log('公共区课题不足 2 张 → 本回合必须执行行动②（打出课题牌）');
+    }
+  }
+
+  sync();
+}
+
+function endTurn(){
+  if(G.gameOver) return;
+  const p = curPlayer();
+
+  for(const pu of p.punishments){
+    if(pu.horizAtEnd){ pu.horizontal = true; pu.horizAtEnd = false; }
+  }
+
+  if(G.endTriggered){
+    if(G.turn === G.firstPlayer){
+      G.turn = 1 - G.turn;
+      beginTurn();
+      return;
+    } else {
+      finishGame();
+      return;
+    }
+  }
+
+  G.turn = 1 - G.turn;
+  beginTurn();
+}
+
+function finishGame(loserIdx){
+  if(G.gameOver) return;
+  G.gameOver = true;
+  G.winner = null;
+  G.pending = null;
+
+  if(loserIdx !== undefined && loserIdx !== null){
+    G.winner = 1 - loserIdx;
+    G.winReason = `${G.players[loserIdx].name} 集满 3 张惩罚牌`;
+  } else {
+    const s0 = G.players[0].scored.reduce((s,x)=>s+x.pts,0);
+    const s1 = G.players[1].scored.reduce((s,x)=>s+x.pts,0);
+    G.winReason = `总分 ${s0} : ${s1}`;
+    if(s0>s1) G.winner = 0;
+    else if(s1>s0) G.winner = 1;
+    else G.winner = -1;
+  }
+  log('════ 对局结束 ════');
+  sync();
+  if(role==='host') showGameOver();
+}
+
+/* =======================================================================
+   主机：初始化游戏
+   ======================================================================= */
+function startHostGame(){
+  selHand = -1;
+
+  const methods = [];
+  for(const [id,n] of Object.entries(METHOD_COUNTS))
+    for(let i=0;i<n;i++) methods.push({type:'method', id});
+  const md = shuffle(methods);
+
+  const t1 = shuffle(PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===1));
+  const t2 = shuffle(PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===2));
+  const t3 = shuffle(PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===3));
+
+  const players = [
+    {name:'房主', hand:[], scored:[], punishments:[], funcs:[], shield:false},
+    {name:'挑战者', hand:[], scored:[], punishments:[], funcs:[], shield:false},
+  ];
+
+  for(let i=0;i<3;i++){ players[0].hand.push(md.pop()); players[1].hand.push(md.pop()); }
+  players[0].hand.push({type:'problem', id:t1.pop()});
+  players[1].hand.push({type:'problem', id:t1.pop()});
+
+  const pub = [];
+  for(let i=0;i<3;i++) pub.push({pid:t1.pop(), prog:[]});
+
+  const restProblems = [...t1, ...t2, ...t3].map(id=>({type:'problem', id}));
+  const mainDeck = shuffle([...md, ...restProblems]);
+  const funcDeck = shuffle(FUNC_INFO.flatMap(f=>Array.from({length:f.count},()=>({...f}))));
+  const punishDeck = shuffle(PUNISH_INFO.map(p=>p.id));
+
+  const first = Math.random()<0.5 ? 0 : 1;
+
+  G = {
+    mainDeck, mainDiscard:[],
+    funcDeck, funcDiscard:[],
+    punishDeck, punishDiscard:[],
+    pub,
+    players,
+    turn: first,
+    firstPlayer: first,
+    gameOver:false, endTriggered:false,
+    winner:null, winReason:'',
+    usedFunc:0, funcLimit:1, extraActions:0,
+    forcedPlayProblem:false,
+    pending:null,
+    turnFlags:{noFunc:false, skipDraw:false},
+    log:[],
+  };
+
+  log(`🎲 对局开始，先手：${G.players[first].name}`);
+  log(`📦 主牌堆 ${mainDeck.length} 张 · 功能牌堆 ${funcDeck.length} 张 · 惩罚牌堆 ${punishDeck.length} 张`);
+  selHand = -1;
+  sync();
+  beginTurn();
+}
+
+/* =======================================================================
+   日志
+   ======================================================================= */
+function log(msg){
+  if(!G) return;
+  G.log.push(msg);
+  if(G.log.length>400) G.log.shift();
+}
+
+/* =======================================================================
+   键盘
+   ======================================================================= */
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape') hideModal();
+});
+</script>
+</body>
+</html>
