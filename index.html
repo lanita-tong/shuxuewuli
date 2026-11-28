@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>解式接力 · 双人联机</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<!-- 替换为 MQTT 库 -->
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 <style>
-/* 样式省略，与原版一致，确保不影响您已部署的页面 */
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{background:radial-gradient(1200px 700px at 15% -10%,#1c2946 0%,#0d121c 55%);color:#e8edf7;min-height:100vh;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
@@ -102,7 +102,6 @@ button.warn{background:#4a2230;border-color:#8b3a4e;color:#ffd7df}
 .winner{font-size:26px;font-weight:800;text-align:center;margin:10px 0 4px}
 .winner.a{color:#6ee7b7}.winner.b{color:#f5a97a}.winner.d{color:#fbbf24}
 .empty{color:#4b5873;font-size:12px;padding:6px 2px}
-.wait-badge{display:inline-block;font-size:12px;color:#f5a97a;padding:3px 10px;border-radius:20px;background:#3a2a12;border:1px solid #8a6d1e;margin-left:8px}
 @media(max-width:640px){.card{width:100px}.slot{min-width:100%}#turnInd{order:3;width:100%;text-align:left}}
 </style>
 </head>
@@ -139,15 +138,113 @@ const PUNISH_INFO = [{id:'P01',name:'漏写条件',when:'获得时',delayed:fals
 function shuffle(a){const r=a.slice();for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]];}return r;}
 function deep(o){return JSON.parse(JSON.stringify(o));}
 function $(s){return document.querySelector(s);}
-let peer=null,conn=null,role=null,mySeat=0,G=null,V=null,selHand=-1,modalType=null;
+
+// ================= MQTT 联机核心 =================
+let mqttClient = null;
+let currentRoom = '';
+let role = null; // 'host' | 'guest'
+let mySeat = 0;
+let G = null;
+let V = null;
+let selHand = -1;
+let modalType = null;
+
 function currentState(){return role==='host'?G:V;}
 function isMyTurn(S){return S&&!S.gameOver&&S.turn===mySeat;}
 function handCount(p){return p.handCount!=null?p.handCount:(p.hand?p.hand.length:0);}
 function funcCount(p){return p.funcCount!=null?p.funcCount:(p.funcs?p.funcs.length:0);}
 function nameOf(S,seat){const p=S.players[seat];return seat===mySeat?`你（${p.name}）`:p.name;}
+
 function snapshotFor(seat){return {seat,mainDeckCount:G.mainDeck.length,mainDiscardCount:G.mainDiscard.length,funcDeckCount:G.funcDeck.length,punishDeckCount:G.punishDeck.length,pub:deep(G.pub),players:G.players.map((p,i)=>({name:p.name,hand:i===seat?deep(p.hand):[],handCount:p.hand.length,funcs:i===seat?deep(p.funcs):[],funcCount:p.funcs.length,scored:deep(p.scored),punishments:deep(p.punishments),shield:p.shield})),turn:G.turn,firstPlayer:G.firstPlayer,gameOver:G.gameOver,endTriggered:G.endTriggered,winner:G.winner,winReason:G.winReason,usedFunc:G.usedFunc,funcLimit:G.funcLimit,extraActions:G.extraActions,forcedPlayProblem:G.forcedPlayProblem,turnFlags:{...G.turnFlags},pending:G.pending?(G.pending.seat===seat?deep(G.pending):{seat:G.pending.seat,type:G.pending.type}):null,log:G.log.slice(-80)};}
-function sendToPeer(msg){if(conn&&conn.open)conn.send(msg);}
-function sync(){if(role==='host'&&G){sendToPeer({kind:'state',state:snapshotFor(1)});}renderAll();checkPendingModal();}
+
+function publishToHost(code, msg){ if(mqttClient && mqttClient.connected) mqttClient.publish(`jieshi/game/${code}/host`, JSON.stringify(msg)); }
+function publishToGuest(code, msg){ if(mqttClient && mqttClient.connected) mqttClient.publish(`jieshi/game/${code}/guest`, JSON.stringify(msg)); }
+
+function sendToPeer(msg){
+  if(role==='host') publishToGuest(currentRoom, msg);
+  else if(role==='guest') publishToHost(currentRoom, msg);
+}
+
+function sync(){
+  if(role==='host'&&G){ sendToPeer({kind:'state',state:snapshotFor(1)}); }
+  renderAll();checkPendingModal();
+}
+
+// ================= 大厅逻辑 =================
+function genCode(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<6;i++)s+=chars[Math.floor(Math.random()*chars.length)];return s;}
+function lobbyMsg(html){$('#lobbyMsg').innerHTML=html;}
+
+function createRoom(){
+  if(typeof mqtt==='undefined'){lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');return;}
+  const code=genCode(); currentRoom=code; role=null;
+  lobbyMsg('正在连接服务器…');
+  
+  mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+  
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe(`jieshi/game/${code}/host`, (err) => {
+      if (!err) {
+        lobbyMsg(`房间已创建，等待对手加入：<span class="code">${code}</span><span style="font-size:12px;color:#8b98b3">把房间号发给对方，对方输入后即可加入</span>`);
+      } else {
+        lobbyMsg(`<span class="err">订阅失败，请刷新重试。</span>`);
+      }
+    });
+  });
+
+  mqttClient.on('message', (topic, message) => {
+    try {
+      const msg = JSON.parse(message.toString());
+      if (msg.kind === 'join' && role === null) {
+        role = 'host'; mySeat = 0;
+        publishToGuest(code, { kind: 'welcome', seat: 1 });
+        enterGame(); startHostGame();
+      }
+    } catch (e) { console.error(e); }
+  });
+  
+  mqttClient.on('error', (err) => { lobbyMsg(`<span class="err">连接出错：${err.message}</span>`); });
+}
+
+function joinRoom(){
+  if(typeof mqtt==='undefined'){lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');return;}
+  const code=($('#joinCode').value||'').trim().toUpperCase();
+  if(code.length!==6){lobbyMsg('<span class="err">请输入 6 位房间号</span>');return;}
+  currentRoom=code; role=null;
+  lobbyMsg('正在连接服务器并寻找房间…');
+  
+  mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+  
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe(`jieshi/game/${code}/guest`, (err) => {
+      if (!err) {
+        publishToHost(code, { kind: 'join' });
+        setTimeout(() => {
+          if (role !== 'guest') lobbyMsg('<span class="err">连接超时。请确认房间号正确，或让房主刷新重试。</span>');
+        }, 8000);
+      }
+    });
+  });
+
+  mqttClient.on('message', (topic, message) => {
+    try {
+      const msg = JSON.parse(message.toString());
+      if (msg.kind === 'welcome' && role === null) {
+        role = 'guest'; mySeat = 1; enterGame();
+      } else if (msg.kind === 'state') {
+        V = msg.state; if(V.seat!=null)mySeat=V.seat;
+        renderAll(); checkPendingModal();
+        if(V.gameOver&&modalType!=='gameover') showGameOver();
+      }
+    } catch (e) { console.error(e); }
+  });
+  
+  mqttClient.on('error', (err) => { lobbyMsg(`<span class="err">连接出错：${err.message}</span>`); });
+}
+
+function enterGame(){$('#lobby').style.display='none';$('#app').style.display='flex';}
+function submitAction(act){ if(role==='host'){handleAction(mySeat,act);}else if(role==='guest'){sendToPeer({kind:'action',act});} }
+
+// ================= 视图渲染（与之前一致） =================
 function renderAll(){const S=currentState();if(!S)return;renderTop(S);renderOpp(S);renderBoard(S);renderMe(S);renderLog(S);}
 function renderTop(S){const el=$('#turnInd');if(!el)return;if(S.gameOver){let t='对局结束';if(S.winner===-1)t='对局结束 · 平局';else if(S.winner!==null)t=`对局结束 · <b>${nameOf(S,S.winner)}</b> 获胜`;el.innerHTML=t;return;}const p=S.players[S.turn];const turnTxt=S.turn===mySeat?`<b class="me">你的回合</b>`:`<b>${p.name} 的回合</b>`;el.innerHTML=turnTxt+(S.forcedPlayProblem?' · <span style="color:#f5a97a">强制补题</span>':'')+(S.endTriggered?' · <span style="color:#fbbf24">终局轮</span>':'');}
 function renderOpp(S){const seat=1-mySeat;const p=S.players[seat];const pts=p.scored.reduce((s,x)=>s+x.pts,0);$('#oppPanel').innerHTML=`<h3>对手</h3><div class="p-row" style="margin-bottom:8px"><div class="p-name">👤 ${p.name}</div><div class="stat">已完成课题 <b>${p.scored.length}</b> / 6</div><div class="stat">总分 <b>${pts}</b></div><div class="stat">手牌 <b>${handCount(p)}</b></div><div class="stat">功能牌 <b>${funcCount(p)}</b></div>${p.shield?'<span class="chip gold">🛡️ 免罚金牌</span>':''}</div><div class="p-row" style="margin-bottom:6px"><span class="stat">课题：</span>${p.scored.length?p.scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join(''):'<span class="muted">暂无</span>'}</div><div class="p-row"><span class="stat">惩罚：</span>${p.punishments.length?p.punishments.map(pu=>`<span class="pchip ${pu.horizontal?'hz':''}" title="${pu.name}">${pu.id} ${pu.name}${pu.horizontal?'（已横置）':''}</span>`).join(''):'<span class="muted">无</span>'}</div>`;}
@@ -167,78 +264,13 @@ function cancelBorrow(){submitAction({t:'cancelBorrow'});}
 function openRules(){modalType='rules';showModal(`<h2>📜 规则速览</h2><h4>开局</h4><p style="font-size:13px;color:#a9b6d0">两人各从方法牌堆抽 3 张；各抽 1 张一级课题牌作手牌；公共区翻开 3 张一级课题。剩余方法牌与全部剩余课题牌混洗成主牌堆。随机决定先手。</p><h4>回合开始</h4><p style="font-size:13px;color:#a9b6d0">先抽 1 张主牌堆牌。若公共区课题少于 2 张，本回合必须执行行动②（打出课题牌）；若手中没有课题牌，领 1 张惩罚并结束回合。</p><h4>主行动（三选一）</h4><p style="font-size:13px;color:#a9b6d0"><b>① 打出 1 张方法牌</b>：选一张公共课题，声明要填的下一步。正确则方法牌留在课题旁；若是最后一步，拿走课题计分，其上方法牌全部弃入主牌弃牌堆，并可抽 1 张功能牌。错误则弃掉该牌并领 1 张惩罚。<br><b>② 打出 1 张课题牌</b>：从手中放一张课题到公共区，再从主牌堆抽 1 张。<br><b>③ 从主牌堆抽 2 张</b>：保留到手中。</p><h4>核对方式</h4><p style="font-size:13px;color:#a9b6d0">每次只能从第一处空着的步骤往下填，斜线表示任选一种方法。出现甲、乙路线时，以已打出的分歧步骤锁定路线，后续遵循同一行。任何玩家都能接着做场上的课题。</p><h4>胜负</h4><p style="font-size:13px;color:#a9b6d0"><b>六道课题</b>：任何人拿到第 6 张课题时打完当前轮。先手触发则后手再打 1 回合；后手触发则该轮已结束。各自把已完成课题的分值相加，高者胜。<br><b>三张惩罚</b>：第 3 张惩罚到手立即判负，优先于公平轮和总分。</p><div class="modal-btns"><button class="primary" onclick="hideModal()">明白了</button></div>`);}
 function openCheckTable(){modalType='check';const tiers=[{n:'一级课题（1–3 分 · 1 步）',ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===1)},{n:'二级课题（4–6 分 · 2 步）',ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===2)},{n:'三级课题（7–9 分 · 3 步）',ids:PROBLEM_IDS.filter(id=>PROBLEM_INFO[id].tier===3)}];let html='<h2>📖 核对表</h2><p style="color:#8b98b3;font-size:12px">出牌后再翻开核对。甲 / 乙 表示分歧路线，一旦选定即锁定。</p>';for(const t of tiers){html+=`<h4>${t.n}</h4><table>`;for(const id of t.ids){const p=PROBLEM_INFO[id];const routes=p.routes.map((r,idx)=>{const label=p.routes.length>1?(['甲','乙'][idx]||'丙')+' ':'';return label+r.join(' → ');}).join('<br>');html+=`<tr><td>${id}·${p.pts}分<br><span style="color:#7d8aa6;font-size:11px">${p.title}</span></td><td>${routes}</td><td>${p.ans}</td></tr>`;}html+='</table>';}html+='<div class="modal-btns"><button class="primary" onclick="hideModal()">关闭</button></div>';showModal(html);}
 function showGameOver(){const S=currentState();if(!S)return;modalType='gameover';const s0=S.players[mySeat].scored.reduce((s,x)=>s+x.pts,0);const s1=S.players[1-mySeat].scored.reduce((s,x)=>s+x.pts,0);let title,cls;if(S.winner===-1){title='平局';cls='d';}else if(S.winner===mySeat){title='你赢了！';cls='a';}else{title='对手获胜';cls='b';}const list=i=>S.players[i].scored.length?S.players[i].scored.map(x=>`<span class="chip ok">${x.pid}·${x.pts}分</span>`).join(''):'<span class="muted">无</span>';showModal(`<h2>对局结束</h2><div class="winner ${cls}">${title}</div><p style="text-align:center;color:#8b98b3;font-size:13px">${S.winReason||''}</p><table><tr><td><b>你（${S.players[mySeat].name}）</b></td><td>${s0} 分</td><td>${list(mySeat)}</td></tr><tr><td><b>${S.players[1-mySeat].name}</b></td><td>${s1} 分</td><td>${list(1-mySeat)}</td></tr></table><div class="modal-btns"><button onclick="hideModal()">查看牌桌</button></div>`);}
-function genCode(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<6;i++)s+=chars[Math.floor(Math.random()*chars.length)];return s;}
-function lobbyMsg(html){$('#lobbyMsg').innerHTML=html;}
 
-// === 核心修改：PeerJS 连接配置，增强网络穿透能力 ===
-const peerConfig = {
-  debug: 1,
-  config: {
-    'iceServers': [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:global.stun.twilio.com:3478' }
-    ]
-  }
-};
-
-function createRoom(){
-  if(typeof Peer==='undefined'){lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');return;}
-  lobbyMsg('正在连接信令服务器（可能需要几秒钟，若一直卡住请刷新重试）...');
-  const code=genCode();
-  // 使用默认 host，但附加强制配置
-  peer=new Peer('jieshi-relay-'+code, peerConfig);
-  let opened=false;
-  peer.on('open',()=>{
-    opened=true;
-    lobbyMsg(`房间已创建，等待对手加入：<span class="code">${code}</span><span style="font-size:12px;color:#8b98b3">把房间号发给对方，对方输入后即可加入</span>`);
-  });
-  peer.on('connection',c=>{
-    if(conn&&conn.open){c.close();return;}
-    conn=c;
-    conn.on('open',()=>{
-      role='host';mySeat=0;sendToPeer({kind:'welcome',seat:1});enterGame();startHostGame();
-    });
-    conn.on('data',onData);
-    conn.on('close',()=>onDisconnect('对手已断开连接'));
-    conn.on('error',()=>onDisconnect('连接出错'));
-  });
-  peer.on('error',e=>{
-    if(!opened) lobbyMsg(`<span class="err">创建房间失败：${e.type||e.message}。这通常是因为网络屏蔽了信令服务器，请尝试开启代理或使用手机热点刷新重试。</span>`);
-    else if(e.type==='peer-unavailable'){/* 忽略 */}
-    else onDisconnect('连接出错：'+(e.type||e.message));
-  });
-}
-
-function joinRoom(){
-  if(typeof Peer==='undefined'){lobbyMsg('<span class="err">联机库加载失败，请检查网络后刷新页面。</span>');return;}
-  const code=($('#joinCode').value||'').trim().toUpperCase();
-  if(code.length!==6){lobbyMsg('<span class="err">请输入 6 位房间号</span>');return;}
-  lobbyMsg('正在连接信令服务器并寻找房间（若一直卡住请刷新重试）...');
-  peer=new Peer(peerConfig);
-  peer.on('open',()=>{
-    conn=peer.connect('jieshi-relay-'+code, {reliable:true});
-    conn.on('open',()=>{role='guest';mySeat=1;enterGame();});
-    conn.on('data',onData);
-    conn.on('close',()=>onDisconnect('房主已断开连接'));
-    conn.on('error',()=>onDisconnect('连接出错'));
-    setTimeout(()=>{
-      if(!conn.open) lobbyMsg('<span class="err">连接超时，请确认房间号正确，且房主页面未关闭。建议刷新页面重试。</span>');
-    }, 8000);
-  });
-  peer.on('error',e=>{
-    if(e.type==='peer-unavailable') lobbyMsg('<span class="err">找不到该房间，请确认房间号是否正确，或让房主刷新重新建房。</span>');
-    else lobbyMsg(`<span class="err">连接失败：${e.type||e.message}。请检查网络环境后重试。</span>`);
-  });
-}
-
-function enterGame(){$('#lobby').style.display='none';$('#app').style.display='flex';}
-function onDisconnect(msg){alert(msg+'，对局结束。刷新页面可重新开始。');}
-function onData(msg){if(!msg||!msg.kind)return;if(msg.kind==='welcome'){mySeat=msg.seat;}else if(msg.kind==='state'){V=msg.state;if(V.seat!=null)mySeat=V.seat;renderAll();checkPendingModal();if(V.gameOver&&modalType!=='gameover')showGameOver();}else if(msg.kind==='action'){if(role==='host')handleAction(1,msg.act);}}
-function submitAction(act){if(role==='host'){handleAction(mySeat,act);}else if(role==='guest'){sendToPeer({kind:'action',act});}}
 function clickHand(i){const S=currentState();if(!S||S.gameOver||S.pending)return;if(S.turn!==mySeat)return;selHand=(selHand===i)?-1:i;renderAll();}
 function clickSlot(i){const S=currentState();if(!S||S.gameOver||S.pending)return;if(S.turn!==mySeat||selHand<0)return;const c=S.players[mySeat].hand[selHand];if(!c||c.type!=='method')return;submitAction({t:'playMethod',hi:selHand,si:i});selHand=-1;}
 function playSelectedProblem(){const S=currentState();if(!S||S.gameOver||S.pending)return;if(S.turn!==mySeat||selHand<0)return;const c=S.players[mySeat].hand[selHand];if(!c||c.type!=='problem')return;submitAction({t:'playProblem',hi:selHand});selHand=-1;}
 function useFuncCard(pIdx,fi){if(role==='host'){doUseFunc(pIdx,fi);}else{submitAction({t:'useFunc',fi});}}
+
+// ================= 核心游戏逻辑（主机端处理） =================
 function handleAction(seat,act){if(!G||G.gameOver)return;if(!act||!act.t)return;if(act.t==='peerReviewPick'||act.t==='cancelPeerReview'||act.t==='borrowPick'||act.t==='cancelBorrow'){if(!G.pending||G.pending.seat!==seat)return;if(act.t==='peerReviewPick'&&G.pending.type==='peerReview')resolvePeerReview(act.i);else if(act.t==='cancelPeerReview'&&G.pending.type==='peerReview')cancelPeerReviewHost();else if(act.t==='borrowPick'&&G.pending.type==='borrow')resolveBorrow(act.idx);else if(act.t==='cancelBorrow'&&G.pending.type==='borrow')cancelBorrowHost();return;}if(G.pending)return;if(G.turn!==seat)return;switch(act.t){case 'playMethod':doPlayMethod(seat,act.hi,act.si);break;case 'playProblem':doPlayProblem(seat,act.hi);break;case 'draw2':doDraw2(seat);break;case 'forceEnd':G.extraActions=0;endTurn();break;case 'useFunc':doUseFunc(seat,act.fi);break;default:break;}}
 function validNext(pid,prog){const info=PROBLEM_INFO[pid];const s=new Set();for(const route of info.routes){if(prog.length>route.length)continue;let ok=true;for(let i=0;i<prog.length;i++){if(route[i]!==prog[i]){ok=false;break;}}if(ok&&prog.length<route.length)s.add(route[prog.length]);}return s;}
 function isComplete(pid,prog){return PROBLEM_INFO[pid].routes.some(r=>r.length===prog.length&&r.every((m,i)=>m===prog[i]));}
